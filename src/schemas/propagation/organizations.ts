@@ -171,16 +171,7 @@ const ORG_NODE_TO_TREE: EnforcementRef = {
   kind: "test",
   ref: "api-cloudrun/tests/unit/organizationTreeCoverage.test.ts",
   clause:
-    "that `computeOrganizationNode` is the ONE author of `path`/`query_by_path` — no writer in `src/` or `scripts/` builds either array by hand. The four one-document invariants are enforced by `OrganizationSchema`'s own refinement at every `validateBeforeWrite`, so they need no separate walker; this ratchet covers the authorship rule the schema cannot see. Hermetic, in `deno task gate`.",
-  gates: true,
-};
-
-const ORG_MINT_DERIVED_PROJECT: EnforcementRef = {
-  kind: "test",
-  ref:
-    "api-cloudrun/tests/integration/organizations/organizations.test.ts::POST - a department naming an ORGANIZATION mints the derived (default) project between them",
-  clause:
-    "the mint on the first department, the REUSE on the second (asserted as a count of the parent's derived children, which is the only thing that separates reuse from a silent duplicate — invariant 6 would refuse neither), and that a department created under a PROJECT mints nothing. The minted node's `crms_id`/`xero_id` are asserted null against the mocked CRMS/Xero, which is what proves it did not recurse through the create path. ⚠️ No corpus detector: `scripts/audit-organization-tree.ts` arm 0 would catch a MALFORMED mint but cannot see a missing one, since a department that was never created leaves nothing behind. Runs in `deno task test` (pre-push), not the hermetic CI gate.",
+    "that `computeOrganizationNode` is the ONE author of `path`/`query_by_path` — no writer in `src/` or `scripts/` builds either array by hand. The one-document invariants are enforced by `OrganizationSchema`'s own refinement at every `validateBeforeWrite`, so they need no separate walker; this ratchet covers the authorship rule the schema cannot see. Hermetic, in `deno task gate`.",
   gates: true,
 };
 
@@ -205,42 +196,13 @@ const ORG_NAME_TO_DESCENDANTS_CORPUS: EnforcementRef = {
   kind: "audit",
   ref: "api-cloudrun/scripts/audit-organization-tree.ts",
   clause:
-    "arm 5 — `validateOrganizationTree` over every node, asserting `path.slice(0, -1)` equals the parent's own `path` on uid, name AND derived. It plants a violation of every arm on each invocation, so a walker that stopped reaching the corpus reddens rather than reporting clean.",
+    "arm 5 — `validateOrganizationTree` over every node, asserting `path.slice(0, -1)` equals the parent's own `path` on uid, name AND level. It plants a violation of every arm on each invocation, so a walker that stopped reaching the corpus reddens rather than reporting clean.",
   gates: true,
 };
 
 const ORG_NAME_TO_DESCENDANTS: EnforcementRef[] = [
   ORG_NAME_TO_DESCENDANTS_TEST,
   ORG_NAME_TO_DESCENDANTS_CORPUS,
-];
-
-/** The third writer — a project removed into a root with no `(default)` (api-cloudrun#978). */
-const ORG_MINT_ON_REMOVE: EnforcementRef = {
-  kind: "test",
-  ref:
-    "api-cloudrun/tests/integration/organizations/organizationMergeRoute.test.ts::route — a project removed with NO survivor mints the root's (default) and moves its departments",
-  clause:
-    "the REMOVAL arm: a project removed with no survivor mints exactly one `(default)` under a root that had none, with `xero_id` null, moves its departments under it and records itself in its `merged_from`; a second removal under the same root REUSES it (asserted as a count). A `(default)` refused as the removed node mints nothing.",
-  gates: true,
-};
-
-const ORG_MINT_ON_REPARENT: EnforcementRef[] = [
-  {
-    kind: "test",
-    ref:
-      "api-cloudrun/tests/integration/organizations/organizations.test.ts::PUT - PROMOTING a project with typed departments keeps them departments (api-cloudrun#1153 case 1)",
-    clause:
-      "the RE-PARENT arm, case 1: a project promoted to a root keeps its typed departments at depth 3 under exactly one minted derived child, with `crms_id`/`xero_id` null.",
-    gates: true,
-  },
-  {
-    kind: "test",
-    ref:
-      "api-cloudrun/tests/integration/organizations/organizations.test.ts::PUT - a department moved to an ORGANIZATION reuses its derived project (api-cloudrun#1153 case 2)",
-    clause:
-      "the RE-PARENT arm, case 2: a typed department moved under a root reuses that root's existing `(default)` — asserted as a COUNT of derived children, the only thing that separates reuse from a silent duplicate — or mints one when there is none.",
-    gates: true,
-  },
 ];
 
 const ORG_REPARENT_TO_DESCENDANTS: EnforcementRef = {
@@ -296,35 +258,12 @@ const createOrganizationRules: CollectionRule[] = [
     target: "organizations",
     mode: "co-write",
     invariant:
-      "A node's `path` is `[...its RESOLVED parent's path, itself]` — derived from the parent that EXISTS, never from a chain the client sent, so a chain that skips, misnames or over-claims an intermediate cannot survive a write. A create with no `uid_parent` is a root. ⚠️ **This rule covers THE NODE BEING CREATED and nothing else.** It once carried a second claim — that the API never mints an ancestor, the only inventor being a one-shot migration script — and both halves of that expired: the script was written, run and deleted, and the live create path now mints a derived `(default)` project when a department names a depth-1 parent. That mint is `create-org:mint-derived-project`, deliberately its OWN id rather than folded in here, because it writes a DIFFERENT document — an ancestor, which is neither this node nor a descendant — and because `path → path` below would otherwise mean two documents at once.",
+      "A node's `path` is `[...its RESOLVED parent's path, itself]` — derived from the parent that EXISTS, never from a chain the client sent, so a chain that skips, misnames or over-claims an intermediate cannot survive a write. A create with no `uid_parent` is a root. The node's own LEVEL is the writer's to state, because its parent does not give it: under an organization it may be a project or a department, and a department may hang there with no project between. This rule covers the node being created and nothing else, and no create writes an ancestor.",
     enforced_by: [ORG_NODE_TO_TREE],
     transaction: "create-organization",
     fields: [
       { source: ["path"], target: ["path"] },
       { source: ["path"], target: ["query_by_path"] },
-      // ⚠️ The `uid → derived_from.source_uid` mapping that stood here is GONE
-      // (api-cloudrun#1153). It described the MINTED ancestor, which this rule
-      // does not write, and `create-org:mint-derived-project` already declares
-      // it — so it said one fact twice, on the wrong rule.
-    ],
-  },
-  {
-    id: "create-org:mint-derived-project",
-    source: "organizations",
-    target: "organizations",
-    mode: "co-write",
-    invariant:
-      "A DEPARTMENT may sit under an ORGANIZATION only through a project, and the server supplies that project level when nobody named one. It fires from THREE writers: a CREATE whose department names a depth-1 parent; a RE-PARENT (api-cloudrun#1153) — a typed department moved under a root, or a project promoted to a root while it holds typed departments, whose departments are rehung under one minted `(default)` below it; and a PROJECT REMOVED with \"no project\" (`POST /organizations/{uid}/merge` with no `survivor_uid`, api-cloudrun#978), which merges into its root's `(default)` and mints one first, in its own transaction under `merge-organization`, when there is none. Invariant 8 is a biconditional — a non-derived depth-3 node must name a `department-types` entry and nothing shallower may — so a department needs a project above it; requiring the operator to invent one first is two documents and two round trips through a blank form. So when `uid_department_type` is set and the resolved parent is at depth 1, this REUSES the parent's existing derived project or MINTS one: `name: \"(default)\"`, `derived: true`, `derived_from: { source_uid: <the new department>, reason: \"minted-project\" }`. `composeOrgName` drops a derived segment, so the label reads `Waterloo West Productions LLC / Grip` and no `(default)` reaches an invoice, a Xero contact or a picker. ⚠️ **REUSE-FIRST is load-bearing, not an optimisation**: invariant 6 scopes sibling-name uniqueness to NON-derived siblings, so a second `(default)` would not be refused — it would silently coexist. 🔴 **The mint must NOT recurse through the create path**: that POSTs a live CRMS member and creates a live Xero contact, and a derived ancestor carries `crms_id: null` / `xero_id: null` by construction. It is written as a plain document in the same transaction, the way the retired migration did, with its own co-written thread. ⚠️ **A promoted project mints WITHOUT the reuse read**: a `(default)` only ever sits at depth 2 under a root, so a node that has just become a root cannot already have one, and a subtree read there would overlap a concurrent create under the moved project.",
-    enforced_by: [ORG_MINT_DERIVED_PROJECT, ...ORG_MINT_ON_REPARENT, ORG_MINT_ON_REMOVE],
-    transaction: "create-organization",
-    trigger:
-      "a create carrying `uid_department_type` whose resolved parent is at depth 1; or a re-parent that would leave a typed department at depth 2 — the department itself moved under a root (reuse first), or its project promoted to a root (always a mint); or a project removed into a root that has no `(default)` yet (reuse first)",
-    fields: [
-      { source: ["path"], target: ["path"] },
-      { source: ["path"], target: ["query_by_path"] },
-      // `derived_from.reason` is the constant `"minted-project"`, not a value
-      // carried from any source field, so it has no mapping.
-      { source: ["uid"], target: ["derived_from", "source_uid"] },
     ],
   },
 ];
@@ -336,11 +275,6 @@ const createOrganizationTransaction: TransactionDefinition = {
   steps: [
     "create-org:org-to-contacts",
     "create-org:node-to-tree",
-    // ⚠️ Conditional — it fires only for a department naming a depth-1 parent.
-    // `propagationCoverage` resolves a step from the `rules_fired` binding at the
-    // call site and follows a `push`, so a conditional arm satisfies it exactly
-    // as `create-org:org-to-contacts` already does.
-    "create-org:mint-derived-project",
     "cowrite-thread:organizations-to-thread",
     "cowrite-thread:thread-to-organizations",
     // ⚠️ Conditional — only when the save changed someone's roles at a node
@@ -644,10 +578,6 @@ const reparentOrganizationTransaction: TransactionDefinition = {
     // ⚠️ Conditional — only where the moved subtree's `activity_at` is newer
     // than a new ancestor's (api-cloudrun#979).
     "reparent-org:activity-to-new-ancestors",
-    // ⚠️ Conditional — only where the move would otherwise leave a typed
-    // department at depth 2, and only on a MINT, never a reuse
-    // (api-cloudrun#1153).
-    "create-org:mint-derived-project",
     // ⚠️ **Fired and undeclared until 2026-12-15** (api-cloudrun#789's class): a
     // move that changes the moved node's contact rows co-writes both sides of
     // the edge, exactly as `update-organization` does.
@@ -738,12 +668,10 @@ const updateOrganizationTransaction: TransactionDefinition = {
 
 // ── merge-organization ──────────────────────────────────────────────
 //
-// api-cloudrun#1153. A re-parent that would put a node beside a sibling it
-// collides with — a department of the same type, or a project of the same
-// case-folded name — MERGES it into that sibling instead of failing. The
-// sibling already there SURVIVES (uid, `crms_id`, Xero contact); the moved node
-// is the LOSER: every reference to it is repointed, and then it is deleted — or,
-// when its money must stay under its own Xero contact, KEPT as a tombstone that
+// An operator merges one node into another (`POST /organizations/{uid}/merge`); a
+// save never does. The one they keep SURVIVES (uid, `crms_id`, Xero contact); the
+// other is the LOSER: every reference to it is repointed, and then it is deleted —
+// or, when its money must stay under its own Xero contact, KEPT as a tombstone that
 // names the survivor (api-cloudrun#978).
 
 const MERGE_DIR = "api-cloudrun/tests/integration/organizations/";
@@ -754,9 +682,9 @@ const MERGE_ROUTE = MERGE_DIR + "organizationMergeRoute.test.ts";
 const MERGE_ENFORCEMENT: EnforcementRef[] = [
   {
     kind: "test",
-    ref: MERGE_COLLISIONS + "::a department collision under a (default) merges into the survivor",
+    ref: MERGE_COLLISIONS + "::a department merges into its sibling of the same type",
     clause:
-      "every reference to the loser repointed at the survivor, the loser and its thread deleted, its comments on the survivor's thread, `merged_from` set — for a collision under a `(default)` and under a named project.",
+      "every reference to the loser repointed at the survivor, the loser and its thread deleted, its comments on the survivor's thread, `merged_from` set — for two departments under one project, and for two directly under one organization.",
     gates: true,
   },
   {
@@ -789,23 +717,23 @@ const MERGE_ENFORCEMENT: EnforcementRef[] = [
   },
   {
     kind: "test",
-    ref: MERGE_ROUTE + "::route — an organization merge pairs projects by name and (default) with (default)",
+    ref: MERGE_ROUTE + "::route — an organization merge pairs projects by name and direct departments by type",
     clause:
-      "an ORGANIZATION merge: projects pair by case-folded name and `(default)` with `(default)`, each pair merging recursively (a paired department merged away), an unpaired project moved across, the unpaired `(default)` department moved under the survivor's `(default)`, and the loser root deleted. The preview names the same pairs first.",
+      "an ORGANIZATION merge: projects pair by folded name and the departments directly under each organization pair by type, each pair merging recursively (a paired department merged away), an unpaired project or direct department moved across, and the loser root deleted. The preview names the same pairs first, and who gains a role.",
     gates: true,
   },
   {
     kind: "test",
-    ref: MERGE_ROUTE + "::route — a project with money removed into (default) is tombstoned; its orders stay billable",
+    ref: MERGE_ROUTE + "::route — a project with money removed into its organization is tombstoned; its orders stay billable",
     clause:
-      "a project removed into its root's `(default)` while it holds an invoice under its own contact is tombstoned onto the minted `(default)`; the invoice and its order stay, the open order moves and freezes the ROOT's `xero_id`, since a `(default)` bills its root's contact.",
+      "a project removed with no survivor merges into its organization. Holding an invoice under its own contact it is tombstoned there: the invoice and its order stay, and the open order moves and freezes the organization's `xero_id`. Its departments move up and keep their level, merging where the organization already has one of the type.",
     gates: true,
   },
   {
     kind: "test",
     ref: MERGE_COLLISIONS + "::a planted reference leaves MERGE_INCOMPLETE and a re-send completes",
     clause:
-      "the gated delete: the loser is deleted only when a claimed read of every referencing collection is empty, otherwise 409 `MERGE_INCOMPLETE`, and re-sending the PUT resumes.",
+      "the gated delete: the loser is deleted only when a claimed read of every referencing collection is empty, otherwise 409 `MERGE_INCOMPLETE`, and re-sending the merge resumes it.",
     gates: true,
   },
   {
@@ -822,7 +750,7 @@ const MERGE_ENFORCEMENT: EnforcementRef[] = [
  * `ACTIVITY_STAMP_INVARIANT` pattern) — each rule appends only what is its own.
  */
 const MERGE_INVARIANT =
-  "A merge moves the references from the LOSER to the SURVIVOR and then deletes the loser, or keeps it as a tombstone. The survivor is the node the move collided with, or the node an operator chose (`POST /organizations/{uid}/merge`), and it keeps its uid, `crms_id` and Xero contact. A root's `(default)` survivor has no contact of its own: its documents bill the ROOT's, so the money decision compares against the root's. 🔴 **Money STAYS when moving it would cross Xero contacts**: a loser whose invoices, credit notes or settlements sit under a DIFFERENT contact (one it does not share with the survivor, and does have) keeps them — with the orders that have an invoice, and those orders' bookings, fulfillment and cards — untouched, so the merge writes nothing to Xero, and the loser is kept as a tombstone whose `merged_to` names the live head. The survivor's money readers widen through `merged_from`. The write-time guard still refuses (409) a money document that arrives after the merge decided to move money. ⚠️ **Repoints are compare-and-set, never a blind replace**: only the organization block, `version` and `updated_at` are patched, under an `updateTime` precondition, so a concurrent edit to the same document is kept. A loser that is deleted is deleted only when nothing references it any more, so a merge that stops part-way is resumed by re-sending the same request.";
+  "A merge moves the references from the LOSER to the SURVIVOR and then deletes the loser, or keeps it as a tombstone. The survivor is the node an operator chose (`POST /organizations/{uid}/merge`), and it keeps its uid, `crms_id` and Xero contact. 🔴 **Money STAYS when moving it would cross Xero contacts**: a loser whose invoices, credit notes or settlements sit under a DIFFERENT contact (one it does not share with the survivor, and does have) keeps them — with the orders that have an invoice, and those orders' bookings, fulfillment and cards — untouched, so the merge writes nothing to Xero, and the loser is kept as a tombstone whose `merged_to` names the live head. The survivor's money readers widen through `merged_from`. The write-time guard still refuses (409) a money document that arrives after the merge decided to move money. ⚠️ **Repoints are compare-and-set, never a blind replace**: only the organization block, `version` and `updated_at` are patched, under an `updateTime` precondition, so a concurrent edit to the same document is kept. A loser that is deleted is deleted only when nothing references it any more, so a merge that stops part-way is resumed by re-sending the same request.";
 
 /** The four documents that carry the organization's CHAIN and nothing else of it. */
 function chainRepointRule(
@@ -1006,7 +934,7 @@ const mergeOrganizationRules: CollectionRule[] = [
 const mergeOrganizationTransaction: TransactionDefinition = {
   id: "merge-organization",
   description:
-    "Merges an organization node into another at the same level — the sibling a re-parent collided with, or the node an operator chose to remove it into (`POST /organizations/{uid}/merge`; a project removed with no survivor goes into its root's `(default)`, minted first when there is none): repoints the references that may move, moves its comments, records it in the survivor's `merged_from`, and then deletes the loser — or keeps it as a tombstone naming the survivor when its money must stay under its own Xero contact. A project merge pairs its departments by type; an organization merge pairs its projects by case-folded name and `(default)` with `(default)`. A pair merges (recursively, the whole tree pre-flighted before the first write), the rest move. Every step is conditional: a step with nothing to repoint does not fire, and the delete and tombstone steps are mutually exclusive, so a merge never fires them all.",
+    "Merges an organization node into another at its own level, the one an operator chose to remove it into (`POST /organizations/{uid}/merge`), except that a project removed with no survivor merges into the organization above it: repoints the references that may move, moves its comments, records it in the survivor's `merged_from`, and then deletes the loser — or keeps it as a tombstone naming the survivor when its money must stay under its own Xero contact. A project merge pairs its departments by type; an organization merge pairs its projects by case-folded name and the departments directly under each by type. A pair merges (recursively, the whole tree pre-flighted before the first write), the rest move. Every step is conditional: a step with nothing to repoint does not fire, and the delete and tombstone steps are mutually exclusive, so a merge never fires them all.",
   steps: [
     "merge-org:loser-to-orders",
     "merge-org:loser-to-invoices",
@@ -1025,10 +953,6 @@ const mergeOrganizationTransaction: TransactionDefinition = {
     "merge-org:delete-loser",
     "merge-org:tombstone-loser",
     "merge-org:tombstone-parent",
-    // ⚠️ Conditional — only a project removed with no survivor into a root that
-    // had no `(default)` yet (api-cloudrun#978). The mint runs in its own
-    // transaction just before the merge, and is logged on the merge's record.
-    "create-org:mint-derived-project",
     // ⚠️ Conditional — only when the save changed someone's roles at a node
     // (`stageAccessChange`, api-cloudrun). Declared once in `./access.ts`.
     "access:rows-to-users",

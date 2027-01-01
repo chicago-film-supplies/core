@@ -45,7 +45,7 @@ import { FirestoreId } from "./_uid.ts";
 import {
   Address,
   type AddressType,
-  OrgPathNode,
+  OrgPath,
   type OrgPathNodeType,
   SettlementTypeEnum,
   type SettlementTypeType,
@@ -208,7 +208,7 @@ export const AgingRowSchema: z.ZodType<AgingRow> = z.strictObject({
   // this array sanitizes without a fresh ruling. ⭐ That is the whole reason to
   // carry the chain rather than a composed label — a flattened string copy is
   // exactly the shape that slipped `applyPii` untouched on the pick sheet.
-  organization_path: z.array(OrgPathNode).min(1).max(3),
+  organization_path: OrgPath,
   anchor_date: z.string(),
   days_overdue: z.int(),
   bucket: AgingBucketEnum,
@@ -420,7 +420,7 @@ export const AgingReportSchema: z.ZodType<AgingReport> = z.strictObject({
   // `OrderDerivedOrgPath`: that const carries `column: true`, and neither this
   // document nor `OrgStatement` is in the schemas registry, so the annotation
   // would be silently inert here.
-  organization_path: z.array(OrgPathNode).min(1).max(3).nullable(),
+  organization_path: OrgPath.nullable(),
   anchor: AgingAnchorEnum,
   as_of_invoice_date: z.string(),
   as_of_payment_date: z.string(),
@@ -436,7 +436,7 @@ export const AgingReportSchema: z.ZodType<AgingReport> = z.strictObject({
     // under a blank heading is the defect this replaced. The fold skips such a
     // node and its money stays in `totals`, where a reader sees it as
     // unattributed rather than as a nameless account.
-    organization_path: z.array(OrgPathNode).min(1).max(3),
+    organization_path: OrgPath,
     totals: AgingTotalsSchema,
   })).default([]),
   missing_anchor_uids: z.array(FirestoreId).default([]),
@@ -559,7 +559,7 @@ export const StatementLineSchema: z.ZodType<StatementLine> = z.strictObject({
   effect_cents: z.int(),
   balance_cents: z.int(),
   // PII by composition — `OrgPathNode.name` is already `pii: "mask"`.
-  organization_path: z.array(OrgPathNode).min(1).max(3),
+  organization_path: OrgPath,
 });
 
 /**
@@ -615,7 +615,7 @@ export const OrgStatementSchema: z.ZodType<OrgStatement> = z.strictObject({
   from_date: z.string().nullable(),
   to_date: z.string(),
   as_of_payment_date: z.string(),
-  organization_path: z.array(OrgPathNode).min(1).max(3),
+  organization_path: OrgPath,
   billing_address: Address,
   opening_balance_cents: z.int(),
   lines: z.array(StatementLineSchema).default([]),

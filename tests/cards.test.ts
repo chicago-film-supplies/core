@@ -1,4 +1,5 @@
 import { assertEquals } from "@std/assert";
+import { buildSupplierSnapshot } from "../src/schemas/mod.ts";
 import {
   cardFilesRecord,
   computeCardActionFromBookings,
@@ -280,7 +281,7 @@ Deno.test("cardFilesRecord: a purchase card's files are its purchase's", () => {
   const card = {
     uid: "card1",
     sources: [{ collection: "purchases" as const, uid: "po1" }],
-    purchases: { number: 212, supplier: { uid: "sup1", name: "Baycom" } },
+    purchases: { number: 212, supplier: buildSupplierSnapshot({ uid: "sup1", name: "Baycom" }) },
   };
   assertEquals(cardFilesRecord(card), { collection: "purchases", uid: "po1" });
 });

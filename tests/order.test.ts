@@ -575,7 +575,7 @@ const minimalDoc = {
     // `uid: null` beside it: this is the SNAPSHOT, which has no refinement tying
     // the two together, and a fixture that is not a real customer still has to
     // be a parseable document.
-    path: [{ uid: "testorg1000000000000", name: "Test Acme Corp", derived: false }],
+    path: [{ uid: "testorg1000000000000", name: "Test Acme Corp", level: "organization" }],
     xero_id: null,
     // Required since api-cloudrun#489 — a stored snapshot always carries the
     // customer's profile, so a fixture without one is not a document any writer

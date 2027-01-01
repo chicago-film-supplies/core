@@ -4,6 +4,7 @@
  * These represent the shape of documents returned by Typesense search hits
  * for each collection. Every document includes an `id` field added by Typesense.
  */
+import type { OrgLevel } from "../common.ts";
 
 // ── Shared ─────────────────────────────────────────────────────────
 
@@ -635,14 +636,11 @@ export interface OrganizationDocument {
    * ⚠️ **Not the stored scalar `name`.** A migrated node still carries the
    * operator's old delimited string there until its first rename, after which it
    * carries the node's OWN segment alone; neither is a label. This field is what
-   * every search surface renders, and it is why a consumer never needs `path`
-   * (whose `derived` flag is not indexed, so a hit cannot be re-composed).
+   * every search surface renders.
    */
   name: string;
-  description?: string;
   /**
-   * 🔴 **Optional because `Organization.crms_id` is NULLABLE** — a minted root or
-   * project has no CRMS counterpart and must not create one, and the config
+   * 🔴 **Optional because `Organization.crms_id` is NULLABLE**, and the config
    * declares it optional for exactly that reason. It read `number` here for as
    * long as the index has carried the tree — core#57's failure class, where the
    * config moved and the hand-written document type did not.
@@ -650,41 +648,26 @@ export interface OrganizationDocument {
   crms_id?: number;
   crms_id_str?: string;
   /**
-   * `ORG_LEVELS[path.length - 1]`, DERIVED at index time — Typesense cannot facet
-   * on an array's length, and there is no stored `level` (a stored one is the
-   * copy that could disagree with `path`).
+   * `Organization.path`, every entry whole, so a picker can fill its slots from a hit
+   * (`orgSlots`). ⚠️ The index trails Firestore: a write resolves its parent from there,
+   * never from a hit.
+   */
+  path?: Array<{ uid: string; name: string; level: OrgLevel }>;
+  /**
+   * The node's own level (`orgLevel`), DERIVED at index time: a filter on `path.level`
+   * would match its ancestors' levels too.
    *
    * A facet and a declared column, which together are what make a
    * `level:=department` filter legal through the manager's generic filter
    * surface rather than an undeclared one its rules refuse.
    */
-  level?: string;
-  /**
-   * `path.at(-1).derived` — whether this node is an AUTO-MINTED placeholder
-   * rather than something an operator named, DERIVED at index time.
-   *
-   * 🔴 **The one question a search hit could not answer before.** `name` is
-   * `composeOrgName(path)`, which drops derived segments, so a minted
-   * `(default)` project's label is character-for-character its root's; the two
-   * are indistinguishable in every picker (api-cloudrun#791). Re-deriving it
-   * client-side is not available — the config declares no `path.derived`, and
-   * splitting the composed name on the delimiter is the detector
-   * `core/src/utils/organizations.ts` explicitly forbids.
-   *
-   * ⚠️ **`undefined` means NOT INDEXED, never "not derived".** Absent on a
-   * document written before `organizations_v15`, and `!undefined` is `true` —
-   * so test presence, not truthiness, when the answer gates a write surface.
-   * With `level` this makes both halves of `inheritsBillingAddress`
-   * (`manager/src/utils/orgTree.ts`) answerable from a hit rather than only
-   * from a Firestore row.
-   */
-  derived?: boolean;
+  level?: OrgLevel;
   /**
    * `isOrgTombstone(source)`: whether this node was merged away and kept only
    * for the money it still carries (api-cloudrun#978). DERIVED at index time,
    * because Typesense cannot filter on whether `merged_to` exists.
    *
-   * ⚠️ **`undefined` means NOT a tombstone**, unlike `derived` above. Every
+   * ⚠️ **`undefined` means NOT a tombstone.** Every
    * reader asks `merged:!=true`, which matches a document that lacks the
    * field, and no tombstone can exist before the producer that stamps it. Pass
    * the hit straight to `isOrganizationDormant` / `isOrgTombstone`

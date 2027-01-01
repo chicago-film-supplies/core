@@ -6,6 +6,7 @@
  * projections of one sequence of custody steps and must never disagree.
  */
 import { assert, assertEquals, assertThrows } from "@std/assert";
+import { buildSupplierSnapshot, type SupplierSnapshotType } from "../src/schemas/mod.ts";
 import {
   type BookingActionType,
   type BookingBreakdown,
@@ -631,7 +632,7 @@ type HistoryEntry = {
   start: string;
   end: string | null;
   reason: "initial" | "replaced" | "corrected" | "subrented";
-  supplier?: { uid: string; name: string } | null;
+  supplier?: SupplierSnapshotType | null;
 };
 function history(...entries: HistoryEntry[]) {
   return {
@@ -682,7 +683,7 @@ Deno.test("serialAt: a `subrented` entry is a device boundary — a vendor's dev
       start: "2026-06-01T09:00:00.000-05:00",
       end: null,
       reason: "subrented",
-      supplier: { uid: "VisionComms000000000", name: "Vision" },
+      supplier: buildSupplierSnapshot({ uid: "VisionComms000000000", name: "Vision" }),
     },
   );
   assertEquals(serialAt(unit, "2026-03-01T09:00:00.000-06:00"), "IMEI-A");
@@ -698,7 +699,7 @@ Deno.test("serialAt: a `subrented` entry is a device boundary — a vendor's dev
 // ── ownership ────────────────────────────────────────────────────────
 
 Deno.test("unitOwnership / unitSupplier: the OPEN entry's supplier decides, never the reason", () => {
-  const vision = { uid: "VisionComms000000000", name: "Vision" };
+  const vision = buildSupplierSnapshot({ uid: "VisionComms000000000", name: "Vision" });
   const rented = history({ serial_number: null, start: "2026-06-01T09:00:00.000-05:00", end: null, reason: "subrented", supplier: vision });
   assertEquals(unitSupplier(rented), vision);
   assertEquals(unitOwnership(rented), "supplier");

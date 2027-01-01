@@ -307,7 +307,7 @@ function buy(uid: string, quantity: number, name: string): PurchaseItem {
 function purchaseOf(items: PurchaseItem[], head: { subject: string; reference: string | null }): Purchase {
   return loose<Purchase>({
     uid: PURCHASE, number: 1, status: "active",
-    counterparty: { uid: "testsupp100000000000", path: [{ uid: "testsupp100000000000", name: "Vision", derived: false }] },
+    counterparty: { uid: "testsupp100000000000", path: [{ uid: "testsupp100000000000", name: "Vision", level: "organization" }] },
     uid_store: "teststore10000000000",
     date: iso(1), date_fs: mockTimestamp,
     ...head,

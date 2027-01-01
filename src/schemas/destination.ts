@@ -35,10 +35,8 @@ export type DestinationLevelType = typeof DESTINATION_LEVELS[number];
  *
  * Three differences, each load-bearing:
  *
- * 1. **No `derived`.** Nothing mints a destination node as a placeholder; the
- *    one document this campaign creates is minted by the operator-authored
- *    migration, from a YAML the owner ruled. A flag with one constant value is
- *    a field that will be read as meaning something.
+ * 1. **No `level`.** A destination's position always gives its level; an organization's
+ *    does not, because a department may hang directly under an organization.
  * 2. **`name` may be EMPTY on a property**, where `OrgPathNode.name` is
  *    `.min(1)`. A property is identified by its STREET ADDRESS, and one of the
  *    three in the corpus (`211 E Chicago Ave`) has no place name at all — the

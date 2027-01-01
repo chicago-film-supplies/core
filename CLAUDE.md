@@ -336,12 +336,15 @@ For the full Zod 4 API reference, read `.claude/zod-llms.txt` (auto-fetched from
 
 - `src/schemas/common.ts` — shared fragments (Email, Phone, Address, Coordinates, TimestampFields)
 - `src/schemas/contact.ts` — contact document + input schemas
-- `src/schemas/organization.ts` — organization document schema. ⚠️ **It carries a 1–3 level TREE**
-  (`ORG_LEVELS`, `path: OrgPathNode[]`, self-inclusive, root first) and a document-level
-  `superRefine` holding the four invariants that read ONE document. Level, root, parent and the
-  composed display name are all READ OFF `path` in `src/utils/organizations.ts` — none is stored, so
-  none can drift from it. Deep reference:
-  `api-cloudrun/.claude/skills/organization-tree/SKILL.md`.
+- `src/schemas/organization.ts` — organization document schema. ⚠️ **It carries a 1–3 level TREE**:
+  `path`, self-inclusive, root first, and a document-level `superRefine` holding the invariants that
+  read ONE document. **Every stored path, a customer's or a supplier's, is the one node `OrgPath`**
+  (`schemas/common.ts`): entries of `{ uid, name, level }`, the first an `organization`, levels
+  strictly increasing. 🔴 **A level is stated, never read from `path.length`**: a department may hang
+  directly under an organization, where a project also hangs. A bare `z.array(OrgPathNode)` drops the
+  rule, and `tests/org-path-holders.test.ts` refuses one and lists every holder. Root, parent and the
+  composed name are read off `path` in `src/utils/organizations.ts`, so none can drift from it. Deep
+  reference: `api-cloudrun/.claude/skills/organization-tree/SKILL.md`.
 - `src/schemas/file.ts` — every stored file, uploaded or generated, one `files` record each. It
   hangs from a business record by a self-inclusive `path` (root → original → output, mirrored as
   `collection:uid`), and its kind, status and staff permissions are COMPUTED, never stored.
@@ -551,11 +554,11 @@ total_cents: z.int().meta({ column: true, label: "Total" }),
   derivation inverts.
 - **Annotate the field, never also its parent key.** `collectDisplayColumns`
   walks past an emitted object, so `column: true` on a parent AND on its leaf
-  mints two columns under one heading. A `UidNameRef`'s column is `<key>.name`
+  mints two columns under one heading. A `UidNameRef`'s column is `<key>.name`, and a
+  `SupplierSnapshot`'s is `<key>.path`
   (`name` already carries `column: true`); the parent key carries only `label` —
   a `label` with no `column` is the correct state of an intermediate key, not an
-  oversight. Measured 2026-08-31 via `getFirestoreColumns("transactions")`:
-  `supplier` beside `supplier.name`. To show it, add `"<key>.name"` to
+  oversight. To show it, add `"<key>.name"` (or `"<key>.path"`) to
   `displayDefaults.columns`. ⚠️ `ActorRef` (`created_by`) is annotated on the
   object instead, because it holds a uid and no name: the base schema declares
   `cell: "actor"`, and the consumer looks the name up and labels it with
@@ -774,7 +777,7 @@ rule stated from the other side.**
 
 🔴 **A LEAF census cannot see a NULL parent, and under a nullable block that is the whole answer.**
 `orderBy("billing_address.city")` excludes a document whose `billing_address` is `null` — which is
-legal, and on a derived organization placeholder is *mandatory* (invariant 10). So the leaf reads
+legal, and on a department is *mandatory* (organization invariant 11). So the leaf reads
 absent, and the natural reading — *"this document leans on the default"* — is false. Measured
 2026-09-10, core#95 batch 3: the five `Address` embeddings carrying absences (49 of 318
 organizations, then 2, 1, 1, 1) were stored `null`s **to the document**, and a whole-document parse
@@ -953,8 +956,8 @@ tightening, and an API-input tightening that makes a previously-accepted payload
 NODE, not the path — a registry walk by construction shows you only the half where it is inert.
 
 ⚠️ **Here both were wanted, and the input half carried the stronger argument.** `billing_address: {}`
-parsed to seven empty strings — a third state the organization model does not have. Invariants 10 and
-11 make `null` mean *"states nothing, ask my parent"*, so an all-blank object would stop
+parsed to seven empty strings — a third state the organization model does not have. Invariant
+11 makes `null` mean *"states nothing, ask my parent"*, so an all-blank object would stop
 `resolveBillingAddress`'s walk at that node and blank the billing block on every descendant's
 invoices. Prod holds **0** such objects, so the removal makes that unrepresentable rather than
 policed. ⭐ And the decision was a judgement, not a measurement: the manager's own `|| ""` fallbacks

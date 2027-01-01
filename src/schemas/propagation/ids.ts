@@ -393,7 +393,6 @@ export type RuleId =
   // organizations.ts
   | "create-org:org-to-contacts"
   | "create-org:node-to-tree"
-  | "create-org:mint-derived-project"
   | "merge-org:loser-to-orders"
   | "merge-org:loser-to-invoices"
   | "merge-org:loser-to-credit-notes"

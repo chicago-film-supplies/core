@@ -44,6 +44,7 @@ import {
   type Organization,
   OrganizationContact,
   OrganizationSchema,
+  type OrgLevel,
   type OrgPathNodeType,
 } from "../src/schemas/mod.ts";
 import { getTestDoc } from "../src/schemas/testing.ts";
@@ -52,16 +53,15 @@ import { mockTimestamp } from "./helpers/timestamp.ts";
 const ORG_OWN_NAME = "Kenwood TV Productions Inc";
 /** The slice of an organization the snapshot builder reads. */
 type OrgFixture = Pick<Organization, "uid" | "path" | "crms_id" | "jurisdiction_claim" | "tax_exempt" | "xero_id" | "billing_address" >;
-type OrgTreeFixture = OrgFixture & Pick<Organization, "query_by_path" | "derived_from" | "uid_department_type">;
+type OrgTreeFixture = OrgFixture & Pick<Organization, "query_by_path" | "uid_department_type">;
 const ORG: OrgTreeFixture = {
   uid: ORG_ID,
   // ⚠️ **A `path`, and no `name` scalar** — the same lesson this fixture's own
   // note below records, applied to itself. The scalar was removed and `path`
   // made required (api-cloudrun#709), so an organization carrying the one and
   // not the other is no longer a document the corpus could hold.
-  path: [{ uid: ORG_ID, name: ORG_OWN_NAME, derived: false }],
+  path: [{ uid: ORG_ID, name: ORG_OWN_NAME, level: "organization" }],
   query_by_path: [ORG_ID],
-  derived_from: null,
   uid_department_type: null,
   crms_id: 4321,
   // 🔴 **The axes, not the enum — and the fixture had to move for the
@@ -177,7 +177,7 @@ Deno.test("buildOrganizationSnapshot: overrides win, for the CRMS member_id case
  */
 const MINIMAL_SNAPSHOT = {
   uid: ORG_ID,
-  path: [{ uid: ORG_ID, name: "A", derived: false }],
+  path: [{ uid: ORG_ID, name: "A", level: "organization" as const }],
   xero_id: null,
 };
 
@@ -226,7 +226,7 @@ Deno.test("the shared snapshot REFUSES a chain that ends somewhere else — api-
   assertEquals(
     DocumentOrganizationSnapshot.safeParse({
       ...MINIMAL_SNAPSHOT,
-      path: [{ uid: otherOrg, name: "Someone Else", derived: false }],
+      path: [{ uid: otherOrg, name: "Someone Else", level: "organization" }],
     }).success,
     false,
   );
@@ -236,8 +236,8 @@ Deno.test("the shared snapshot REFUSES a chain that ends somewhere else — api-
     DocumentOrganizationSnapshot.safeParse({
       ...MINIMAL_SNAPSHOT,
       path: [
-        { uid: ORG_ID, name: "A", derived: false },
-        { uid: otherOrg, name: "Someone Else", derived: false },
+        { uid: ORG_ID, name: "A", level: "organization" },
+        { uid: otherOrg, name: "Someone Else", level: "project" },
       ],
     }).success,
     false,
@@ -332,13 +332,15 @@ const PROJECT_ID = "bbbbbbbbbbbbbbbbbbbb";
 const DEPT_ID = "cccccccccccccccccccc";
 const TYPE_ID = "dddddddddddddddddddd";
 
-const rootNode = { uid: ROOT_ID, name: "Netflix Productions, LLC", derived: false };
-const projectNode = { uid: PROJECT_ID, name: "Saturn Return", derived: false };
-const deptNode = { uid: DEPT_ID, name: "Locations", derived: false };
+const rootNode: OrgPathNodeType = { uid: ROOT_ID, name: "Netflix Productions, LLC", level: "organization" };
+const projectNode: OrgPathNodeType = { uid: PROJECT_ID, name: "Saturn Return", level: "project" };
+const deptNode: OrgPathNodeType = { uid: DEPT_ID, name: "Locations", level: "department" };
 
 const rootDoc = { uid: ROOT_ID, path: [rootNode], uid_department_type: null, individual: false };
 const projectDoc = { uid: PROJECT_ID, path: [rootNode, projectNode], uid_department_type: null, individual: false };
 const deptDoc = { uid: DEPT_ID, path: [rootNode, projectNode, deptNode], uid_department_type: TYPE_ID, individual: false };
+/** The same department with no project: directly under its customer, where a project also hangs. */
+const directDeptDoc = { ...deptDoc, path: [rootNode, deptNode] };
 
 Deno.test("computeOrganizationNode is the ONE author — path is [...parent.path, self]", () => {
   const root = computeOrganizationNode(rootNode, null);
@@ -355,12 +357,19 @@ Deno.test("computeOrganizationNode is the ONE author — path is [...parent.path
   assertEquals(dept.name_key, "locations", "its OWN name, never the chain's");
 });
 
-Deno.test("computeOrganizationNode refuses a fourth level — a SEASON is part of the project title", () => {
-  assertThrows(
-    () => computeOrganizationNode({ uid: "eeeeeeeeeeeeeeeeeeee", name: "S2", derived: false }, { uid: DEPT_ID, path: deptDoc.path }),
-    Error,
-    "3 levels",
-  );
+Deno.test("computeOrganizationNode refuses anything under a department, and a project under a project", () => {
+  const under = (level: OrgLevel, parent: { uid: string; path: OrgPathNodeType[] }) => () =>
+    computeOrganizationNode({ uid: "eeeeeeeeeeeeeeeeeeee", name: "S2", level }, parent);
+  assertThrows(under("department", deptDoc), OrganizationTreeError, "a department cannot hang under a department");
+  assertThrows(under("project", directDeptDoc), OrganizationTreeError, "a project cannot hang under a department");
+  // A SEASON is part of the project title, not a level of its own.
+  assertThrows(under("project", projectDoc), OrganizationTreeError, "a project cannot hang under a project");
+});
+
+Deno.test("computeOrganizationNode — a department directly under a customer, with no project between", () => {
+  const node = computeOrganizationNode(deptNode, rootDoc);
+  assertEquals(node, { path: [rootNode, deptNode], query_by_path: [ROOT_ID, DEPT_ID], name_key: "locations" });
+  assertThrows(() => computeOrganizationNode(deptNode, null), OrganizationTreeError, "the first entry of a path is an organization");
 });
 
 Deno.test("computeOrganizationNode refuses a cycle — a node cannot be its own ancestor", () => {
@@ -395,21 +404,11 @@ Deno.test("the derivations are READ OFF path — there is no stored level, root 
   assertEquals(orgOwnName(deptDoc), "Locations");
 });
 
-Deno.test("composeOrgName joins the operator-named segments and drops the derived ones", () => {
+Deno.test("composeOrgName joins every entry, and a direct department reads customer / department", () => {
   assertEquals(composeOrgName(deptDoc.path), "Netflix Productions, LLC / Saturn Return / Locations");
-  assertEquals(
-    composeOrgName([rootNode, { uid: PROJECT_ID, name: "(default)", derived: true }, { uid: DEPT_ID, name: "(default)", derived: true }]),
-    "Netflix Productions, LLC",
-    "a fully-derived chain renders as its root alone",
-  );
-});
-
-Deno.test("composeOrgName can never return an empty string — invariant 2 guarantees a named root", () => {
-  // `path[0].derived === false` is asserted on the document, so at least one
-  // segment always survives the filter. This is the property the nine embedded
-  // snapshots' own `.min(1).max(100)` depends on.
-  assertEquals(composeOrgName([rootNode]).length > 0, true);
-  assertEquals(composeOrgName([{ ...rootNode, derived: true }]), "Netflix Productions, LLC", "even a hostile all-derived path falls back to the chain rather than to \"\"");
+  assertEquals(composeOrgName(directDeptDoc.path), "Netflix Productions, LLC / Locations");
+  assertEquals(composeOrgName([rootNode]), "Netflix Productions, LLC");
+  assertEquals(composeOrgName([]), "", "a draft");
 });
 
 Deno.test("composeOrgName elides the MIDDLE before it shortens, and never truncates the tail", () => {
@@ -429,7 +428,7 @@ Deno.test("composeOrgName elides the MIDDLE before it shortens, and never trunca
 });
 
 Deno.test("composeOrgName shortens the ROOT when eliding the middle is not enough", () => {
-  const longRoot = { uid: ROOT_ID, name: "A Very Long Legal Entity Name That Will Not Fit Anywhere", derived: false };
+  const longRoot = { uid: ROOT_ID, name: "A Very Long Legal Entity Name That Will Not Fit Anywhere", level: "organization" as const };
   const out = composeOrgName([longRoot, projectNode, deptNode], { maxLength: 30 });
   assertEquals(out.length <= 30, true);
   assertEquals(out.endsWith("Locations"), true, "the leaf survives whole");
@@ -437,7 +436,7 @@ Deno.test("composeOrgName shortens the ROOT when eliding the middle is not enoug
 });
 
 Deno.test("composeOrgName keeps the leaf when even the leaf alone is over budget", () => {
-  const out = composeOrgName([rootNode, projectNode, { uid: DEPT_ID, name: "Transportation and Logistics", derived: false }], { maxLength: 12 });
+  const out = composeOrgName([rootNode, projectNode, { uid: DEPT_ID, name: "Transportation and Logistics", level: "department" }], { maxLength: 12 });
   assertEquals(out.length <= 12, true);
   assertEquals(out.startsWith("Transport"), true, "there is nothing more identifying left to preserve");
 });
@@ -456,18 +455,11 @@ Deno.test("validateOrganizationTree — invariant 5: the ancestors ARE the paren
   assertEquals(wrongDepth[0].includes("ancestor"), true);
 });
 
-Deno.test("validateOrganizationTree — invariant 6: sibling names are unique by foldName, among NON-derived siblings", () => {
-  const sibling = { uid: "ffffffffffffffffffff", path: [rootNode, projectNode, { uid: "ffffffffffffffffffff", name: "  locations ", derived: false }], uid_department_type: null, individual: false };
+Deno.test("validateOrganizationTree — invariant 6: sibling names are unique by foldName", () => {
+  const sibling = { uid: "ffffffffffffffffffff", path: [rootNode, projectNode, { uid: "ffffffffffffffffffff", name: "  locations ", level: "department" as const }], uid_department_type: null, individual: false };
   const violations = validateOrganizationTree(deptDoc, projectDoc, [sibling]);
   assertEquals(violations.length, 1);
   assertEquals(violations[0].includes("already named"), true);
-
-  const derivedSibling = { ...sibling, path: [rootNode, projectNode, { uid: "ffffffffffffffffffff", name: "Locations", derived: true }] };
-  assertEquals(
-    validateOrganizationTree(deptDoc, projectDoc, [derivedSibling]),
-    [],
-    "a MINTED sibling does not hold a name against an operator-named one — two `(default)` nodes under one parent is a transient state of the mint, not a collision",
-  );
 });
 
 Deno.test("validateOrganizationTree — invariant 6b: department-type uniqueness is a plain EQUALITY check", () => {
@@ -475,7 +467,7 @@ Deno.test("validateOrganizationTree — invariant 6b: department-type uniqueness
   // case-folding two strings that may be `Transportation` and `Transpo`.
   const sibling = {
     uid: "ffffffffffffffffffff",
-    path: [rootNode, projectNode, { uid: "ffffffffffffffffffff", name: "Transpo", derived: false }],
+    path: [rootNode, projectNode, { uid: "ffffffffffffffffffff", name: "Transpo", level: "department" as const }],
     uid_department_type: TYPE_ID,
     individual: false,
   };
@@ -579,17 +571,18 @@ Deno.test("orgLevel THROWS rather than answering null for a document outside the
   // @ts-expect-error path is required
   assertThrows(() => orgLevel({ path: undefined }), Error);
   assertThrows(() => orgLevel({ path: [] }), Error);
-  assertThrows(
-    () => orgLevel({ path: [rootNode, projectNode, deptNode, deptNode] }),
-    Error,
-  );
+  // The shape before levels were stored.
+  // @ts-expect-error level is required on every entry
+  assertThrows(() => orgLevel({ path: [{ uid: ROOT_ID, name: "Netflix" }] }), Error, "none on its last");
 });
 
-Deno.test("isOrgRoot / isOrgDepartment agree with orgLevel at every depth", () => {
+Deno.test("isOrgRoot / isOrgDepartment agree with orgLevel, and a direct department is one", () => {
   const root = { path: [rootNode] };
   const project = { path: [rootNode, projectNode] };
   const department = { path: [rootNode, projectNode, deptNode] };
   assertEquals([isOrgRoot(root), isOrgRoot(project), isOrgRoot(department)], [true, false, false]);
+  assertEquals([isOrgRoot(directDeptDoc), isOrgDepartment(directDeptDoc), orgLevel(directDeptDoc)], [false, true, "department"]);
+  assertEquals(orgParentUid(directDeptDoc), ROOT_ID);
   assertEquals([isOrgDepartment(root), isOrgDepartment(project), isOrgDepartment(department)], [false, false, true]);
   // `orgParentUid`'s `null` now means exactly one thing: a root.
   assertEquals(orgParentUid(root), null);
@@ -663,9 +656,6 @@ Deno.test("resolveBillingAddress: NEAREST-first — a project overrides its orga
 });
 
 Deno.test("resolveBillingAddress: the walk passes THROUGH a null project to the root", () => {
-  // The derived `(default)` case. Invariant 10 makes a placeholder's address
-  // unstorable, so it always presents as `null` here and needs no special case —
-  // the walk reaches the root by construction.
   const ancestors = new Map([
     [ROOT_ID, { billing_address: BURBANK }],
     [PROJECT_ID, { billing_address: null }],
@@ -914,7 +904,7 @@ Deno.test("isOrganizationDormant — a tombstone is dormant however recent its a
 Deno.test("validateOrganizationTree 6 — a tombstone neither holds its name against a live sibling nor is refused for it", () => {
   const tombstone = {
     uid: "ffffffffffffffffffff",
-    path: [rootNode, projectNode, { uid: "ffffffffffffffffffff", name: "Locations", derived: false }],
+    path: [rootNode, projectNode, { uid: "ffffffffffffffffffff", name: "Locations", level: "department" as const }],
     uid_department_type: null,
     individual: false,
     merged_to: HEAD_ID,
@@ -941,7 +931,7 @@ Deno.test("validateOrganizationTree 6 — an individual neither holds its name a
 Deno.test("validateOrganizationTree 6b — a tombstone does not hold its department type either, on either side", () => {
   const tombstone = {
     uid: "ffffffffffffffffffff",
-    path: [rootNode, projectNode, { uid: "ffffffffffffffffffff", name: "Transpo", derived: false }],
+    path: [rootNode, projectNode, { uid: "ffffffffffffffffffff", name: "Transpo", level: "department" as const }],
     uid_department_type: TYPE_ID,
     individual: false,
     merged_to: HEAD_ID,
@@ -981,7 +971,6 @@ Deno.test("validateMergeLinks — each of the three links, refused alone", () =>
 // ─── One author for each tree rule (api-cloudrun#1064) ──────────────────────
 
 const OTHER_ID = "ffffffffffffffffffff";
-const derivedNode = { uid: PROJECT_ID, name: "(default)", derived: true };
 /** Fails the test if `fn` changes what it was given. */
 function unchanged<T>(input: T, fn: (input: T) => void): void {
   const before = structuredClone(input);
@@ -998,12 +987,12 @@ Deno.test("organizationNodeFields — the mirror and the key follow from the pat
 });
 
 Deno.test("OrganizationTreeError — each refusal carries its reason, and a fault in stored data is a plain Error", () => {
-  const extra = { uid: OTHER_ID, name: "S2", derived: false };
+  const extra: OrgPathNodeType = { uid: OTHER_ID, name: "S2", level: "department" };
   const reasonOf = (fn: () => unknown) => assertThrows(fn, OrganizationTreeError).reason;
-  assertEquals(reasonOf(() => computeOrganizationNode(extra, deptDoc)), "too_deep");
+  assertEquals(reasonOf(() => computeOrganizationNode(extra, deptDoc)), "wrong_level");
   assertEquals(reasonOf(() => computeOrganizationNode(rootNode, projectDoc)), "repeated");
-  assertEquals(reasonOf(() => organizationNodeFields([...deptDoc.path, extra])), "too_deep");
-  assertEquals(reasonOf(() => rehangOrgPath(deptDoc.path, PROJECT_ID, [extra, rootNode, projectNode])), "too_deep");
+  assertEquals(reasonOf(() => organizationNodeFields([...deptDoc.path, extra])), "wrong_level");
+  assertEquals(reasonOf(() => rehangOrgPath(deptDoc.path, PROJECT_ID, [extra, rootNode, projectNode])), "wrong_level");
   assertEquals(reasonOf(() => rehangOrgPath(deptDoc.path, OTHER_ID, [extra])), "not_below");
 
   const pathless = assertThrows(() => computeOrganizationNode(projectNode, { uid: ROOT_ID, path: [] }), Error, "has no path");
@@ -1022,20 +1011,30 @@ Deno.test("renameInOrgPath — renames the one entry, and a rename that changes 
 });
 
 Deno.test("rehangOrgPath — the moved node's new path, then what was below it", () => {
-  const newRoot = { uid: OTHER_ID, name: "Apple", derived: false };
+  const newRoot: OrgPathNodeType = { uid: OTHER_ID, name: "Apple", level: "organization" };
   const renamed = { ...projectNode, name: "Saturn" };
   unchanged(deptDoc.path, (path) => {
     assertEquals(rehangOrgPath(path, PROJECT_ID, [newRoot, renamed]), [newRoot, renamed, deptNode]);
-    assertEquals(rehangOrgPath(path, PROJECT_ID, [projectNode]), [projectNode, deptNode], "promoted to a root");
+    // The project promoted to a customer: the department below moves up a place and keeps its level.
+    const promoted: OrgPathNodeType = { ...projectNode, level: "organization" };
+    assertEquals(rehangOrgPath(path, PROJECT_ID, [promoted]), [promoted, deptNode]);
   });
+  // A customer moved under another becomes a project, and its direct department follows.
+  const asProject: OrgPathNodeType = { ...rootNode, level: "project" };
+  assertEquals(rehangOrgPath(directDeptDoc.path, ROOT_ID, [newRoot, asProject]), [newRoot, asProject, deptNode]);
+  // Its projects cannot: they would be projects under a project.
+  assertEquals(
+    assertThrows(() => rehangOrgPath(projectDoc.path, ROOT_ID, [newRoot, asProject]), OrganizationTreeError).reason,
+    "wrong_level",
+  );
 });
 
-Deno.test("sameOrgPath — uid, name, derived, order and length all count; two absent paths are the same", () => {
+Deno.test("sameOrgPath — uid, name, level, order and length all count; two absent paths are the same", () => {
   const path = [rootNode, projectNode];
   assertEquals(sameOrgPath(path, structuredClone(path)), true);
   assertEquals(sameOrgPath(path, [rootNode, { ...projectNode, uid: OTHER_ID }]), false);
   assertEquals(sameOrgPath(path, [rootNode, { ...projectNode, name: "saturn return" }]), false);
-  assertEquals(sameOrgPath(path, [rootNode, { ...projectNode, derived: true }]), false);
+  assertEquals(sameOrgPath(path, [rootNode, { ...projectNode, level: "department" }]), false);
   assertEquals(sameOrgPath(path, [projectNode, rootNode]), false);
   assertEquals(sameOrgPath(path, [rootNode]), false);
   assertEquals(sameOrgPath([rootNode], path), false);
@@ -1044,15 +1043,15 @@ Deno.test("sameOrgPath — uid, name, derived, order and length all count; two a
   assertEquals(sameOrgPath(undefined, path), false);
 });
 
-Deno.test("orgSlots — the named entry at each level; a derived one and a missing one are null", () => {
+Deno.test("orgSlots — each entry in its own level's slot, so a direct department never fills the project's", () => {
   assertEquals(orgSlots(deptDoc.path), { organization: rootNode, project: projectNode, department: deptNode });
-  assertEquals(orgSlots([rootNode, derivedNode, deptNode]), { organization: rootNode, project: null, department: deptNode });
+  assertEquals(orgSlots(directDeptDoc.path), { organization: rootNode, project: null, department: deptNode });
   assertEquals(orgSlots([rootNode]), { organization: rootNode, project: null, department: null });
   assertEquals(orgSlots([]), { organization: null, project: null, department: null });
 });
 
 Deno.test("orgChildren / orgDescendants — one level or all, never the node itself, tombstones only when asked", () => {
-  const goneDept = { uid: OTHER_ID, path: [rootNode, projectNode, { uid: OTHER_ID, name: "Grip", derived: false }], merged_to: DEPT_ID };
+  const goneDept = { uid: OTHER_ID, path: [rootNode, projectNode, { uid: OTHER_ID, name: "Grip", level: "department" as const }], merged_to: DEPT_ID };
   const rows = [goneDept, rootDoc, projectDoc, deptDoc];
   const uids = (found: readonly { uid: string }[]) => found.map((row) => row.uid);
 
@@ -1066,7 +1065,7 @@ Deno.test("orgChildren / orgDescendants — one level or all, never the node its
   assertEquals(uids(orgDescendants(rows, DEPT_ID, { live: false })), []);
 });
 
-Deno.test("orgParentLevels — every level above, so a department may be asked to hang under a customer", () => {
+Deno.test("orgParentLevels — every level above, so a department may hang under a customer", () => {
   assertEquals(orgParentLevels("organization"), []);
   assertEquals(orgParentLevels("project"), ["organization"]);
   assertEquals(orgParentLevels("department"), ["organization", "project"]);
@@ -1075,7 +1074,7 @@ Deno.test("orgParentLevels — every level above, so a department may be asked t
 Deno.test("siblingCollisions — says who and why, for a node that is not there yet", () => {
   const sibling = (uid: string, name: string, type: string | null) => ({
     uid,
-    path: [rootNode, projectNode, { uid, name, derived: false }],
+    path: [rootNode, projectNode, { uid, name, level: "department" as const }],
     uid_department_type: type,
     individual: false,
   });
@@ -1094,7 +1093,7 @@ Deno.test("siblingCollisions — says who and why, for a node that is not there 
 });
 
 Deno.test("siblingCollisions — a merged-away sibling never collides, by name or type, on either side", () => {
-  const path = [rootNode, projectNode, { uid: OTHER_ID, name: "Locations", derived: false }];
+  const path: OrgPathNodeType[] = [rootNode, projectNode, { uid: OTHER_ID, name: "Locations", level: "department" }];
   const live = { uid: OTHER_ID, path, uid_department_type: TYPE_ID };
   // The discriminating half: the same sibling, live, holds both.
   assertEquals(siblingCollisions(deptDoc, [live]).length, 2);
@@ -1102,14 +1101,44 @@ Deno.test("siblingCollisions — a merged-away sibling never collides, by name o
   assertEquals(siblingCollisions({ ...live, merged_to: DEPT_ID }, [deptDoc]), []);
 });
 
+Deno.test("siblingCollisions — a project and a direct department of one customer never collide, either way", () => {
+  // Children of one parent, and the same name on purpose: neither can merge into the other.
+  const project = { uid: OTHER_ID, path: [rootNode, { uid: OTHER_ID, name: "Locations", level: "project" as const }], uid_department_type: null, individual: false };
+  assertEquals(siblingCollisions(directDeptDoc, [project]), []);
+  assertEquals(siblingCollisions(project, [directDeptDoc]), []);
+  // The discriminating half: two direct departments of one type do.
+  const twin = { ...directDeptDoc, uid: OTHER_ID, path: [rootNode, { ...deptNode, uid: OTHER_ID }] };
+  assertEquals(siblingCollisions(directDeptDoc, [project, twin]), [
+    { uid: OTHER_ID, kind: "name" },
+    { uid: OTHER_ID, kind: "department_type" },
+  ]);
+  assertEquals(validateOrganizationTree(directDeptDoc, rootDoc, [project]), []);
+  assertEquals(validateOrganizationTree(directDeptDoc, rootDoc, [twin]).length, 2);
+});
+
+Deno.test("siblingCollisions — pairs a project's department with one already directly under the customer", () => {
+  // Removing a project moves its departments up: the same type is already there, at another position.
+  const direct = { uid: OTHER_ID, path: [rootNode, { ...deptNode, uid: OTHER_ID }], uid_department_type: TYPE_ID };
+  assertEquals(siblingCollisions(deptDoc, [direct]).map((c) => c.kind), ["name", "department_type"]);
+});
+
+Deno.test("a department directly under a customer bills and is taxed by inheritance", () => {
+  const snapshot = buildOrganizationSnapshot(
+    { ...DEPT_ORG, path: directDeptDoc.path },
+    new Map([[ROOT_ID, { billing_address: BURBANK, jurisdiction_claim: "frankfort" as const, tax_exempt: true }]]),
+  );
+  assertEquals(DocumentOrganizationSnapshot.safeParse(snapshot).success, true);
+  assertEquals(snapshot.path, [rootNode, deptNode]);
+  assertEquals(snapshot.billing_address, BURBANK);
+  assertEquals([snapshot.jurisdiction_claim, snapshot.tax_exempt], ["frankfort", true]);
+});
+
 const ADDRESS = ORG.billing_address;
 const inheritanceCases: { label: string; path: OrgPathNodeType[]; type: string | null; inherits: boolean }[] = [
   { label: "an organization", path: [rootNode], type: null, inherits: false },
   { label: "a project", path: [rootNode, projectNode], type: null, inherits: false },
-  { label: "a (default) project", path: [rootNode, derivedNode], type: null, inherits: true },
   { label: "a department", path: [rootNode, projectNode, deptNode], type: TYPE_ID, inherits: true },
-  { label: "a department under (default)", path: [rootNode, derivedNode, deptNode], type: TYPE_ID, inherits: true },
-  { label: "a derived department", path: [rootNode, derivedNode, { ...deptNode, derived: true }], type: null, inherits: true },
+  { label: "a department directly under a customer", path: [rootNode, deptNode], type: TYPE_ID, inherits: true },
 ];
 
 Deno.test("inheritsFromParent — true exactly where the schema refuses a stated address, claim or exemption", () => {
@@ -1119,7 +1148,6 @@ Deno.test("inheritsFromParent — true exactly where the schema refuses a stated
       uid: own.uid,
       path,
       query_by_path: path.map((entry) => entry.uid),
-      derived_from: own.derived ? { source_uid: ROOT_ID, reason: "minted-project" } : null,
       uid_department_type: type,
       billing_address: null,
       jurisdiction_claim: null,
@@ -1129,8 +1157,7 @@ Deno.test("inheritsFromParent — true exactly where the schema refuses a stated
     assertEquals(inheritsFromParent(silent), inherits, label);
     for (const stated of [{ billing_address: ADDRESS }, { jurisdiction_claim: "chicago" }, { tax_exempt: true }]) {
       const result = OrganizationSchema.safeParse({ ...silent, ...stated });
-      // A set: a derived department breaks two invariants with one address.
-      const refused = [...new Set(result.success ? [] : result.error.issues.map((issue) => issue.path.join(".")))];
+      const refused = result.success ? [] : result.error.issues.map((issue) => issue.path.join("."));
       assertEquals(refused, inherits ? Object.keys(stated) : [], `${label} stating ${Object.keys(stated)}`);
     }
   }

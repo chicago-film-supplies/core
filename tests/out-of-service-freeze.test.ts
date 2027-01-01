@@ -3,6 +3,7 @@
  * closed record changes unless the same save reopens it (owner, 2026-12-11).
  */
 import { assertEquals } from "@std/assert";
+import { buildSupplierSnapshot } from "../src/schemas/mod.ts";
 import { OOS_FIELD_CLASSES, OOS_FIELD_FREEZE, OOS_STATUSES, type OOSFieldClass, type OOSStatusType } from "../src/schemas/mod.ts";
 import { type FreezableOOS, oosEditRefusal, oosEditReopens, oosFieldIsFrozen, type OOSRecordEdit } from "../src/utils/out-of-service.ts";
 
@@ -13,7 +14,7 @@ const record = (status: OOSStatusType, over: Partial<FreezableOOS> = {}): Freeza
   reason: "damaged",
   breakdown: { ...NONE, written_off: 2, returned_to_service: 1 },
   dates: { start: "2026-03-01T00:00:00.000-06:00", start_fs: null, end: "2026-03-09T00:00:00.000-05:00", end_fs: null },
-  supplier: { uid: "sup1", name: "Repairs" },
+  supplier: buildSupplierSnapshot({ uid: "sup1", name: "Repairs" }),
   destination: null,
   ...over,
 });

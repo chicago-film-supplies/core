@@ -87,7 +87,7 @@ Deno.test("ruling 50: all eight sided documents name their counterparty by one k
 
 Deno.test("ruling 50: a supplier is a chain of one that ends at itself", () => {
   const sup = buildSupplierSnapshot({ uid: "testsupp100000000000", name: "Vision" });
-  assertEquals(sup, { uid: "testsupp100000000000", path: [{ uid: "testsupp100000000000", name: "Vision", derived: false }] });
+  assertEquals(sup, { uid: "testsupp100000000000", path: [{ uid: "testsupp100000000000", name: "Vision", level: "organization" }] });
   assert(SupplierSnapshot.safeParse(sup).success);
   assert(!SupplierSnapshot.safeParse({ ...sup, path: [] }).success);
   assert(!SupplierSnapshot.safeParse({ ...sup, path: [...sup.path, ...sup.path] }).success);

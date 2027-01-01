@@ -152,7 +152,7 @@ function fulfillment(overrides: Partial<Fulfillment> = {}): Fulfillment {
     uid: ORDER,
     number: 851,
     status: "committed",
-    counterparty: { uid: ORG, path: [{ uid: ORG, name: "20th Television › Pilot", derived: false }] },
+    counterparty: { uid: ORG, path: [{ uid: ORG, name: "20th Television › Pilot", level: "organization" }] },
     destinations: [pair(LEG_1, STAGE)],
     items: [divider(LEG_1, "Stage 4"), line(CAMERA, "Alexa 35", 2, [LEG_1, CAMERA])],
     subject: "Ep 101",
@@ -258,7 +258,7 @@ function booking(productUid: string, legUid: string, opts: BookingOpts = {}): Bo
     },
     organization: {
       uid: opts.orgUid ?? ORG,
-      path: [{ uid: opts.orgUid ?? ORG, name: "20th Television › Pilot", derived: false }],
+      path: [{ uid: opts.orgUid ?? ORG, name: "20th Television › Pilot", level: "organization" }],
       crms_id: null,
     },
     stores: [],
@@ -810,7 +810,7 @@ Deno.test("organizations: a sheet spanning two customers names both", () => {
   const b = fulfillment({
     uid: ORDER_B,
     number: 852,
-    counterparty: { uid: ORG_B, path: [{ uid: ORG_B, name: "Free Spirit Media", derived: false }] },
+    counterparty: { uid: ORG_B, path: [{ uid: ORG_B, name: "Free Spirit Media", level: "organization" }] },
     items: [divider(LEG_1, "Stage 4"), line(CAMERA, "Alexa 35", 1, [LEG_1, CAMERA])],
   });
   const { orders } = foldPickSheet({

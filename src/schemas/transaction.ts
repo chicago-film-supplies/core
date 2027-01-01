@@ -67,8 +67,8 @@ import {
   OOSReasonEnum,
   type OOSReasonType,
   TimestampFields,
-  UidNameRef,
-  type UidNameRefType,
+  SupplierSnapshot,
+  type SupplierSnapshotType,
 } from "./common.ts";
 import { type CustodyStage, CustodyStageEnum } from "./_breakdown.ts";
 import { CUSTODY_LADDERS } from "./custody-ladders.ts";
@@ -1783,7 +1783,7 @@ export interface Movement {
 
   /**
    * Who the stock was bought from — or, on a subrent movement, rented from
-   * — snapshotted `{uid, name}` at the time. `null` on every other type; never
+   * — snapshotted at the time ({@link SupplierSnapshotType}). `null` on every other type; never
    * `null` on a subrent type.
    *
    * ⚠️ **Optional, not required-nullable, and for the same reason as `xero_id`
@@ -1808,7 +1808,7 @@ export interface Movement {
    * created or re-adopted later still pushes correctly instead of carrying a
    * frozen `null` on a row nothing ever rewrites.
    */
-  supplier?: UidNameRefType | null;
+  supplier?: SupplierSnapshotType | null;
   /**
    * The ROW of the booking's source document this movement acts for, by its
    * `path` (one-document-model rulings 65 and 65a). The document is the
@@ -2627,11 +2627,11 @@ const MovementObject = z.strictObject({
   xero_id: XeroId.nullable().optional().meta({ journal: "annotation" }),
   // Optional for the same reason as `xero_id` above: 1,159 prod / 1,414 dev
   // movements predate it (2026-08-30). ⚠️ The `.meta({ label })` is REQUIRED,
-  // not decoration — `UidNameRef.name` is annotated `column: true` with no label
+  // not decoration — the snapshot's `path` is annotated `column: true` with no label
   // on purpose, so the key holding it must supply one, or
   // `display-columns.test.ts` T9 fails on "every declared column composes a
   // non-empty label".
-  supplier: UidNameRef.nullable().optional().meta({ label: "Supplier" }),
+  supplier: SupplierSnapshot.nullable().optional().meta({ label: "Supplier" }),
   // Present ⟺ `uid_booking` is (`MovementContract.source_item`) — the refine
   // below. A fact since ruling 65a's amendment, so no `journal: "annotation"`
   // tag and `assertMovementPatch` refuses it. See the interface.
@@ -2785,7 +2785,7 @@ export const MovementSchema: z.ZodType<Movement> = MovementObject.superRefine(ch
   displayDefaults: {
     // `total_cost` and `source.type` are gone — the cost object and `sources[]`
     // replaced them. `tests/display-defaults.test.ts` resolves every path here.
-    // `supplier.name`, not `supplier`: `UidNameRef.name` is the annotated node
+    // `supplier.path`, not `supplier`: the snapshot's `path` is the annotated node
     // and the key holding it supplies the heading, so the column already exists
     // and is already offered by the picker. Annotating the OBJECT too would mint
     // a second column with the same heading — measured, both render.
@@ -2795,7 +2795,7 @@ export const MovementSchema: z.ZodType<Movement> = MovementObject.superRefine(ch
     // precedent rather than a new cost: `reference` below is SPARSER on the same
     // denominator (72 of 1,161), and the rows this one does populate are
     // precisely the ones the Held tab is opened for.
-    columns: ["date", "number", "quantity", "type", "reference", "supplier.name"],
+    columns: ["date", "number", "quantity", "type", "reference", "supplier.path"],
     filters: {},
     sort: { column: "date", direction: "desc" },
     groupBy: [
@@ -2967,7 +2967,7 @@ export interface CreateTransactionInputType {
    * movement; the writer refuses anything else.
    *
    * 🔴 **The uid ONLY — the caller does NOT supply the name.** `Movement.supplier`
-   * is a `{uid, name}` snapshot, and a client that asserted the name could store
+   * is a snapshot, and a client that asserted the name could store
    * one that never matched the supplier document. `CreateOrderInput.organization`
    * is `{ uid }` for exactly this reason: the server owns the denorm, so the
    * snapshot is true at the moment it is written by construction rather than by

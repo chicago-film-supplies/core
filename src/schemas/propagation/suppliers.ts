@@ -1,7 +1,7 @@
 /**
  * Supplier propagation — a documented NO-RULE, and the refusal is the content.
  *
- * `Movement.supplier` is a denormalized `{uid, name}`, which is exactly the
+ * `Movement.supplier` is a denormalized snapshot of the name, which is exactly the
  * shape `update-tag:name-to-products` and
  * `update-department-type:name-to-departments` exist for. So the absence of a
  * rename cascade here is a decision, not an omission, and a silent absence is
@@ -61,7 +61,7 @@ const createSupplierTransaction: TransactionDefinition = {
 const updateSupplierTransaction: TransactionDefinition = {
   id: "update-supplier",
   description:
-    "Renames, deactivates or reactivates a supplier. Propagates NOTHING, deliberately — see this module's header: `Movement.supplier.name` is point-in-time and a rename must not reach it. Deactivation is this route rather than a DELETE, so a deactivated supplier stays resolvable for the movements already naming it and only leaves the picker. ⚠️ `active: false` does NOT free the name.",
+    "Renames, deactivates or reactivates a supplier. Propagates NOTHING, deliberately — see this module's header: the name in `Movement.supplier.path` is point-in-time and a rename must not reach it. Deactivation is this route rather than a DELETE, so a deactivated supplier stays resolvable for the movements already naming it and only leaves the picker. ⚠️ `active: false` does NOT free the name.",
   steps: [],
 };
 

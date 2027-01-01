@@ -156,10 +156,6 @@ export const TYPESENSE_ROLLUP_COLUMNS: Record<
     "dates.collection_end_fs": { label: "Collection End", cell: "date" },
     "dates.days_active": { label: "Days Active", cell: "plain" },
   },
-  // The THIRD key. `level` has no Firestore field to hang a label on — it is
-  // `ORG_LEVELS[path.length - 1]`, derived at index time because Typesense
-  // cannot facet on an array's length and there is no stored `level` to
-  // annotate. See `schemas/typesense/organizations.ts`.
   invoices: {
     // Same rollup as `orders` above — see the note there (api-cloudrun#780).
     "counterparty.name": { label: "Organization", cell: "link", meta: { linkTo: "organizationDetail" } },
@@ -181,6 +177,7 @@ export const TYPESENSE_ROLLUP_COLUMNS: Record<
   // organization fields, so there is no column to preserve.
   "out-of-service": {
     "organization.name": { label: "Organization", cell: "link", meta: { linkTo: "organizationDetail" } },
+    "supplier.name": { label: "Supplier", cell: "plain" },
   },
   // ── The ORG-SOURCED EDGES, population A2 of api-cloudrun#782 ───────────────
   //
@@ -203,15 +200,9 @@ export const TYPESENSE_ROLLUP_COLUMNS: Record<
   // refuses a rollup key naming a field its collection does not declare, which
   // is what caught it.
   organizations: {
+    // The node's own level, derived at index time (`orgLevel`): the stored one is on a
+    // `path` entry, and only the last entry's is the node's.
     level: { label: "Level", cell: "plain" },
-    // 🔴 **Required, and not for cosmetics** (api-cloudrun#791). `getFilters()`'s
-    // bool branch keys on the COVERING COLUMN, not on `facet: true` — so without
-    // this entry a `derived` filter is one the manager's generic filter surface
-    // refuses, and the org pickers would have to hand-roll a raw `filter_by`
-    // string instead. Same reason `level` is here: index-derived from
-    // `path.at(-1).derived`, so there is no storage leaf to hang a
-    // `.meta({ column: true })` on.
-    derived: { label: "Derived", cell: "bool" },
     // 🔴 **`name` is a ROLLUP now, not a Firestore column** (api-cloudrun#709).
     // The stored scalar is gone; the index's `name` is
     // `composeOrgName(path)`, produced at write time by api-cloudrun's
@@ -238,7 +229,7 @@ export const TYPESENSE_ROLLUP_COLUMNS: Record<
     "dates.collection_start_fs": { label: "Collection Start", cell: "date" },
     "dates.collection_end_fs": { label: "Collection End", cell: "date" },
   },
-  // The payable twins: a supplier is a chain of one, composed the same way.
+  // The payable twins: a supplier is a chain too, composed the same way.
   purchases: { "counterparty.name": { label: "Supplier", cell: "plain" } },
   "purchase-receipts": { "counterparty.name": { label: "Supplier", cell: "plain" } },
   "purchase-bills": { "counterparty.name": { label: "Supplier", cell: "plain" } },

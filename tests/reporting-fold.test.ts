@@ -16,6 +16,7 @@ import {
   type AgingReport,
   type AgingRow,
   type AgingTotals,
+  type OrgLevel,
   type OrgPathNodeType,
 } from "../src/schemas/mod.ts";
 import {
@@ -29,27 +30,23 @@ import {
 //
 // 🔴 **TWO LEAF NODES SHARING A NAME**, because prod has them and they are the
 // case the grouped presentation gets wrong. Measured 2026-09-07 over the 28 open
-// receivables: `Enemies Movie, LLC / (default) / Locations` and
+// receivables: `Enemies Movie, LLC / Locations` and
 // `Netflix Productions, LLC / Big Red / Locations` are two unrelated customers
 // whose leaf segment is the single word "Locations" in both rows.
 //
-// ⚠️ The `(default)` node also earns its place: `composeOrgName` drops `derived`
-// segments, so a fixture without one cannot tell a composed label apart from a
-// naive `path.map((n) => n.name).join(" / ")`.
+// One department hangs directly under its customer and the other under a project.
 
-const node = (uid: string, name: string, derived = false): OrgPathNodeType =>
-  ({ uid, name, derived });
+const node = (uid: string, name: string, level: OrgLevel): OrgPathNodeType => ({ uid, name, level });
 
 const ENEMIES_LOCATIONS = [
-  node("PRqxpQMdcfhdEIabdw7C", "Enemies Movie, LLC"),
-  node("bJ9uakUaNOBLJNIEHnuX", "(default)", true),
-  node("YWRsfgi3ARPpivx4eLh7", "Locations"),
+  node("PRqxpQMdcfhdEIabdw7C", "Enemies Movie, LLC", "organization"),
+  node("YWRsfgi3ARPpivx4eLh7", "Locations", "department"),
 ];
 
 const NETFLIX_LOCATIONS = [
-  node("gql6Tjro2tSVrgP5NKOH", "Netflix Productions, LLC"),
-  node("TXQfo7P2LXDFzesvdhbS", "Big Red"),
-  node("s7WXepzsnaTbaKF0Et1T", "Locations"),
+  node("gql6Tjro2tSVrgP5NKOH", "Netflix Productions, LLC", "organization"),
+  node("TXQfo7P2LXDFzesvdhbS", "Big Red", "project"),
+  node("s7WXepzsnaTbaKF0Et1T", "Locations", "department"),
 ];
 
 function totals(

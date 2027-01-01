@@ -104,30 +104,8 @@ const DERIVED_FIELDS: Record<string, string> = {
   // ── composeOrgName(path), applied in api-cloudrun's `translateForTypesense`
   //    on the SOURCE document, before `stripUndeclaredFields`.
   //
-  // 🔴 **The placement is load-bearing and is why this entry names it.** The
-  // Typesense config declares `path`, `path.uid` and `path.name` but never
-  // `path.derived`, so a producer running after the strip sees a path with the
-  // flag gone — and `composeOrgName` filters with `!n.derived`, where
-  // `!undefined` is TRUE. Every minted `(default)` segment then survives into
-  // the label. Populated by `api-cloudrun/tests/unit/typesenseOrgLevel.test.ts`,
-  // which plants a derived segment precisely to catch that.
+  // Populated by `api-cloudrun/tests/unit/typesenseOrgLevel.test.ts`.
   "organizations:name": "composeOrgName(path) — the stored scalar was removed (api-cloudrun#709)",
-  // ── `path.at(-1).derived`, hoisted to a top-level facet by the SAME producer
-  //    arm and for the SAME placement reason (api-cloudrun#791). There is no
-  //    top-level `derived` on `Organization`, which is why it needs an entry
-  //    here rather than resolving natively.
-  //
-  // 🔴 **It is the flag `organizations:name` above THROWS AWAY.** `composeOrgName`
-  // drops derived segments, so a minted `(default)` project's composed label is
-  // its root's exactly — and once the label is composed, nothing on the hit can
-  // recover the distinction. The two entries are one derivation read twice.
-  //
-  // ⚠️ Same silent-failure geometry, and worse: a `postProcess` placement reads
-  // the stripped path, `!undefined` is TRUE, and the index gets `derived: false`
-  // corpus-wide with every arm green. Populated by
-  // `api-cloudrun/tests/unit/typesenseOrgLevel.test.ts`, which asserts BOTH
-  // polarities — a constant-false producer passes any single-polarity check.
-  "organizations:derived": "path.at(-1).derived — hoisted to a top-level facet at index time (api-cloudrun#791)",
   // ── `isOrgTombstone(source)`, a bool stated in BOTH polarities, because
   //    Typesense cannot filter on whether `merged_to` EXISTS (api-cloudrun#978).
   //    Produced in api-cloudrun's `translateForTypesense` on the SOURCE document.
@@ -159,13 +137,14 @@ const DERIVED_FIELDS: Record<string, string> = {
   // ⚠️ Added in the SAME publish that deleted `name` from those blocks, for the
   // reason recorded above: this vocabulary has no expand phase. `cards` needs no
   // entry — its collection config declares no organization fields at all.
-  "purchases:counterparty.name": "composeOrgName(counterparty.path) — a supplier is a chain of one (ruling 50)",
-  "purchase-receipts:counterparty.name": "composeOrgName(counterparty.path) — a supplier is a chain of one (ruling 50)",
-  "purchase-bills:counterparty.name": "composeOrgName(counterparty.path) — a supplier is a chain of one (ruling 50)",
-  "purchase-credits:counterparty.name": "composeOrgName(counterparty.path) — a supplier is a chain of one (ruling 50)",
+  "purchases:counterparty.name": "composeOrgName(counterparty.path) — a supplier carries a path too (ruling 50)",
+  "purchase-receipts:counterparty.name": "composeOrgName(counterparty.path) — a supplier carries a path too (ruling 50)",
+  "purchase-bills:counterparty.name": "composeOrgName(counterparty.path) — a supplier carries a path too (ruling 50)",
+  "purchase-credits:counterparty.name": "composeOrgName(counterparty.path) — a supplier carries a path too (ruling 50)",
   "bookings:organization.name": "composeOrgName(organization.path) — the stored scalar was removed (api-cloudrun#782)",
   "fulfillments:counterparty.name": "composeOrgName(counterparty.path) — the stored scalar was removed (api-cloudrun#782)",
   "out-of-service:organization.name": "composeOrgName(organization.path) — the stored scalar was removed (api-cloudrun#782)",
+  "out-of-service:supplier.name": "composeOrgName(supplier.path) — the stored scalar was removed (api-cloudrun#1690)",
   // ── The ORG-SOURCED EDGES — population A2 of api-cloudrun#782, and the ONE
   //    derivation here that does NOT read the document.
   //
@@ -173,8 +152,7 @@ const DERIVED_FIELDS: Record<string, string> = {
   // these two have no chain at all.** The edge stores a uid alone, so
   // `translateForTypesense` JOINS through an organization map loaded from
   // Firestore (`api-cloudrun/src/lib/organizationNames.ts`) — never from the
-  // Typesense `organizations` collection, which declares no `path.derived` and
-  // would therefore keep every minted `(default)` segment.
+  // Typesense `organizations` collection, which trails it.
   //
   // ⚠️ **So the failure mode is ABSENCE, not a wrong name**, which is the
   // sharper end of this table's own warning that an entry asserts a producer and
@@ -226,15 +204,13 @@ const DERIVED_FIELDS: Record<string, string> = {
 
   // ── orgLevel (@cfs/core/utils/organizations), applied in api-cloudrun's
   //    `translateForTypesense` before `translateObject`.
-  //    Typesense cannot facet on an ARRAY'S LENGTH, and the level is
-  //    `ORG_LEVELS[path.length - 1]`. There is no stored `level` and there must
-  //    not be — it could then disagree with `path`, which is the whole class the
-  //    tree makes unrepresentable.
+  //    The node's own level is its last `path` entry's, and a filter on `path.level`
+  //    matches an ancestor's too, so the index states it on its own.
   //    ⚠️ The derivation FUNCTION is core's; only its application is api's.
   //    That is deliberate and it is the shape core#69 is about — the projection
   //    is declared here and transformed there, so neither repo can derive it
   //    alone.
-  "organizations:level": "orgLevel (@cfs/core/utils/organizations) — ORG_LEVELS[path.length - 1], applied in api-cloudrun's translateForTypesense",
+  "organizations:level": "orgLevel (@cfs/core/utils/organizations) — path.at(-1).level, applied in api-cloudrun's translateForTypesense",
 
   // ── coerceArrayFields (api-cloudrun lib/typesenseTranslate.ts), deliberately
   //    computed BEFORE stripUndeclaredFields drops the fields they read.
@@ -517,6 +493,9 @@ Deno.test("operator query_by: opted-in facets are searched, vocabulary facets an
   for (const f of ["status", "uid"]) assert(!orders.includes(f), `orders query_by includes ${f}`);
 
   assert(getQueryByStringFields("cards").split(",").includes("destination.contact.name"));
+  // A customer typing "project" must not match every project.
+  const organizations = getQueryByStringFields("organizations").split(",");
+  assert(organizations.includes("path.name") && !organizations.includes("path.level"));
   assertEquals(getQueryByStringFields("not-a-collection"), "");
 });
 
@@ -1146,25 +1125,7 @@ Deno.test("typesense document parity companion: the arm reports a field the conf
  * for and no more. The vacuity guard below refuses an entry naming no real
  * config field, so a stale one is loud rather than a silent hole.
  */
-const DOCUMENT_PARITY_EXEMPT: Record<string, string> = {
-  // 🔴 **The index carries the tree; the document type deliberately does NOT
-  // expose it**, and `OrganizationDocument.name`'s docblock is where that line is
-  // written down: `name` is `composeOrgName(path)`, so *"a consumer never needs
-  // `path`"*. The config declares `path`, `path.uid` and `path.name` for
-  // `filter_by: path.uid:=<rootUid>` — "every descendant of X" — which is a
-  // FILTER surface, not a read surface.
-  //
-  // ⚠️ Exempting it is not the same as saying the chain is reachable: the config
-  // declares no `path.derived`, so a hit could never re-compose the label anyway.
-  // `api-cloudrun/.claude/skills/organization-tree/SKILL.md` records that as a
-  // deliberate line reached after four independent consumers hit it. ⭐ The
-  // top-level `derived` facet added in v15 (api-cloudrun#791) is what makes this
-  // exemption stay correct rather than merely stand: the one question a consumer
-  // needed the chain for is now answerable without it.
-  "organizations:path": "the tree is a FILTER surface — a consumer reads the composed `name` (api-cloudrun#709)",
-  "organizations:path.uid": "filter-only: `path.uid:=<rootUid>` answers 'every descendant of X'",
-  "organizations:path.name": "filter-only, and never a label — `composeOrgName` owns that",
-};
+const DOCUMENT_PARITY_EXEMPT: Record<string, string> = {};
 
 /**
  * Every property name reachable from a document interface, following references

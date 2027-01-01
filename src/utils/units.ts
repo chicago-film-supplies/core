@@ -30,7 +30,7 @@ import {
   type OOSFlagReasonType,
   type SerialChangeReasonType,
   transitionSlot,
-  type UidNameRefType,
+  type SupplierSnapshotType,
   type UnitRosterEntryType,
   type UnitType,
 } from "../schemas/mod.ts";
@@ -171,7 +171,7 @@ export type UnitOwnership = "cfs" | "supplier";
  * Never decide ownership from the entry's `reason`: a `corrected` entry on a
  * vendor unit keeps its supplier.
  */
-export function unitSupplier(unit: Pick<UnitType, "serial_history">): UidNameRefType | null {
+export function unitSupplier(unit: Pick<UnitType, "serial_history">): SupplierSnapshotType | null {
   return unit.serial_history.find((e) => e.end === null)?.supplier ?? null; // `??` covers no open entry, not an absent key
 }
 

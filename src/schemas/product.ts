@@ -20,6 +20,9 @@ import {
   StockMethodEnum,
   type StockMethodType,
   TimestampFields,
+  SupplierSnapshot,
+  SupplierSnapshotInput,
+  type SupplierSnapshotType,
   UidNameRef,
   UidNameRefInput,
   type UidNameRefType,
@@ -81,8 +84,8 @@ export interface CogsActivationEntryType {
   uid: string;
   label: string;
   cost_ledger_account: COACodeType;
-  /** Who bills the line — not always the unit's owner. A `{uid, name}` supplier snapshot. */
-  provider: UidNameRefType;
+  /** Who bills the line — not always the unit's owner. */
+  provider: SupplierSnapshotType;
   ownership: CogsOwnershipType;
   /** The `price-formulas/{uid}` the line is priced by — vendor-agnostic (D1). */
   uid_price_formula: string;
@@ -115,7 +118,7 @@ const cogsActivationShape = {
   uid: z.uuid(),
   label: z.string().min(1).max(100).meta({ pii: "none", column: true, label: "Label" }),
   cost_ledger_account: PayableAccountCode.meta({ column: true, label: "Account" }),
-  provider: UidNameRef.meta({ label: "Provider" }),
+  provider: SupplierSnapshot.meta({ label: "Provider" }),
   ownership: CogsOwnershipEnum.meta({ column: true, label: "Ownership" }),
   uid_price_formula: FirestoreId,
 };
@@ -131,7 +134,7 @@ export const CogsEntryInput: z.ZodType<CogsEntryType> = z.discriminatedUnion("tr
   z.object(cogsSaleShape),
   z.object({
     ...cogsActivationShape,
-    provider: UidNameRefInput,
+    provider: SupplierSnapshotInput,
     rates: z.array(DatedRateInput).min(1).superRefine(checkDatedRates),
   }),
 ]);

@@ -10,7 +10,7 @@ const bookingBase = getTestDoc(BookingSchema, {
   ladder: "outbound",
   shortage: 0,
   subject: "Event lighting",
-  organization: { uid: "testorg1000000000000", path: [{ uid: "testorg1000000000000", name: "Test Acme Corp", derived: false }], crms_id: null },
+  organization: { uid: "testorg1000000000000", path: [{ uid: "testorg1000000000000", name: "Test Acme Corp", level: "organization" }], crms_id: null },
   destinations: {
     delivery: { uid: "testdest100000000000", address: null },
     collection: { uid: "testdest200000000000", address: null },
@@ -49,7 +49,7 @@ const validBooking = {
     uid: "testorg1000000000000",
     // The chain, copied from the order — `name` left this block at
     // api-cloudrun#782's contract step, and `composeOrgName(path)` replaces it.
-    path: [{ uid: "testorg1000000000000", name: "Test Acme Corp", derived: false }],
+    path: [{ uid: "testorg1000000000000", name: "Test Acme Corp", level: "organization" }],
     crms_id: null,
   },
   // A rental comes back, so it names a collection, and the flat id mirrors it.

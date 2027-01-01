@@ -174,7 +174,7 @@ export const numberedRecipe = {
       anchor: "due_date",
     },
     uid_organizations: [],
-    organization_path: [{ uid: fid("organization"), name: "Fixture Org", derived: false }],
+    organization_path: [{ uid: fid("organization"), name: "Fixture Org", level: "organization" }],
     closing_balance_cents: 12_500,
   }),
 };

@@ -1278,7 +1278,7 @@ export interface Purchase {
   number: number;
   status: PurchaseStatusType;
   /**
-   * Who CFS is buying from — a point-in-time `{uid, name}` snapshot. Every
+   * Who CFS is buying from — a point-in-time snapshot. Every
    * receipt's `Movement.supplier` and every bill's `supplier` must equal it;
    * the writers assert that, since it spans documents.
    */

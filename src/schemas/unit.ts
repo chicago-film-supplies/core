@@ -40,8 +40,8 @@ import {
   type ActorRefType,
   FirestoreTimestamp,
   type FirestoreTimestampType,
-  UidNameRef,
-  type UidNameRefType,
+  SupplierSnapshot,
+  type SupplierSnapshotType,
 } from "./common.ts";
 
 // ── Scalars ──────────────────────────────────────────────────────────
@@ -231,7 +231,7 @@ export interface UnitSerialHistoryEntryType {
    * spell; a `corrected` copy carries it forward. Spelled as `Purchase.supplier`.
    * A unit is vendor-owned iff its OPEN entry's `supplier !== null`.
    */
-  supplier: UidNameRefType | null;
+  supplier: SupplierSnapshotType | null;
   notes: string;
   changed_by: ActorRefType;
 }
@@ -275,7 +275,7 @@ export const UnitSerialHistoryEntry: z.ZodType<UnitSerialHistoryEntryType> = z.s
   end: chicagoInstant().nullable().meta({ column: true, label: "Until" }),
   reason: SerialChangeReasonEnum.meta({ column: true, label: "Reason" }),
   uid_movement: MovementId.nullable(),
-  supplier: UidNameRef.nullable().meta({ label: "Supplier" }),
+  supplier: SupplierSnapshot.nullable().meta({ label: "Supplier" }),
   // `mask` — free text an operator writes about a unit, which can name a person.
   notes: z.string().max(500).meta({ pii: "mask" }),
   changed_by: ActorRef.meta({ label: "Changed By" }),

@@ -51,7 +51,7 @@ import {
   type ActorRefType,
   FirestoreTimestamp,
   type FirestoreTimestampType,
-  OrgPathNode,
+  OrgPath,
   type OrgPathNodeType,
   TimestampFields,
 } from "./common.ts";
@@ -329,7 +329,7 @@ export const FileRecipeSchema: z.ZodType<FileRecipe> = z.discriminatedUnion("kin
     number: z.int().min(1),
     request: StatementRequestSnapshotSchema,
     uid_organizations: z.array(FirestoreId),
-    organization_path: z.array(OrgPathNode).min(1).max(3),
+    organization_path: OrgPath,
     closing_balance_cents: z.int(),
   }),
   z.strictObject({ kind: z.literal("packing_list"), sequence: z.null(), ...documentRecipe, source_hash: z.string().min(1) }),

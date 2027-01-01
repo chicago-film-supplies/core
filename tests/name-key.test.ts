@@ -21,9 +21,8 @@ import { mockTimestamp } from "./helpers/timestamp.ts";
 
 /** Cross-field rules other than the key's, which the fixture builder cannot satisfy. */
 const ORGANIZATION = {
-  path: [{ uid: "AAAAAAAAAAAAAAAAAAAA", name: "Fixture Org", derived: false }],
+  path: [{ uid: "AAAAAAAAAAAAAAAAAAAA", name: "Fixture Org", level: "organization" }],
   query_by_path: ["AAAAAAAAAAAAAAAAAAAA"],
-  derived_from: null,
   uid_department_type: null,
 };
 const PRICE_FORMULA = {

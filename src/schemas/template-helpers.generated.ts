@@ -313,7 +313,6 @@ export const templateHelpers: Record<string, TemplateHelperEntry[]> = {
   ],
   "organizations": [
     { name: "composeOrgName", expr: "it.organizations.composeOrgName(path, arg2)", desc: "Render an organization node's display name from its `path`.", returns: "string" },
-    { name: "isOrgDerived", expr: "it.organizations.isOrgDerived(node)", desc: "Is this node an auto-minted `(default)` placeholder — `derived` on its OWN `path` segment (core#130 row 10)?", returns: "boolean" },
   ],
   "out-of-service": [
     { name: "oosCancelRefusal", expr: "it.out-of-service.oosCancelRefusal(record)", desc: "Why a record may not be canceled, or `null` when it may — the api's refusal, which the manager's Cancel Record button did not check (gap G11 (a)). A record with units still flagged on a shelf or away at a vendor describes units that are out of service now; canceling it would put them back into service with no movement. Return them to service or write them off first.", returns: "string | null" },

@@ -42,7 +42,7 @@ import { AnyUid, FirestoreId, ItemUid } from "./_uid.ts";
 import { chicagoInstant } from "./_datetime.ts";
 import {
   NameField,
-  OrgPathNode,
+  OrgPath,
   type OrgPathNodeType,
 } from "./common.ts";
 import {
@@ -228,7 +228,7 @@ export const MovementSessionSchema: z.ZodType<MovementSession> = z.strictObject(
   organization: z.strictObject({
     uid: FirestoreId.nullable(),
     // PII rides in by COMPOSITION — `OrgPathNode.name` is already `pii: "mask"`.
-    organization_path: z.array(OrgPathNode).min(1).max(3).nullable(),
+    organization_path: OrgPath.nullable(),
   }).nullable(),
   items: z.array(MovementSessionItemSchema).default([]),
 }).meta({ title: "MovementSession" });

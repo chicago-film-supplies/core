@@ -7,6 +7,7 @@
  * reason.
  */
 import { assert, assertEquals } from "@std/assert";
+import { buildSupplierSnapshot, type SupplierSnapshotType } from "../src/schemas/mod.ts";
 import {
   BookingAction,
   BookingActions,
@@ -63,7 +64,7 @@ Deno.test("UnitSet: ascending and unique, refused rather than normalized", () =>
 
 // Typed apart from the literal below, so the open spell's `end`, `supplier` and serial can later be set.
 const NO_END: string | null = null;
-const NO_SUPPLIER: { uid: string; name: string } | null = null;
+const NO_SUPPLIER: SupplierSnapshotType | null = null;
 const SPELL_SERIAL: string | null = "SN-A";
 
 function activeUnit() {
@@ -123,7 +124,7 @@ Deno.test("Unit: a vacant number carries no serial and no open entry", () => {
 
 // ── Spells (serialized-subrent § 1) ──
 
-const SUPPLIER = { uid: "VisionComms000000000", name: "Vision Communications" };
+const SUPPLIER = buildSupplierSnapshot({ uid: "VisionComms000000000", name: "Vision Communications" });
 Deno.test("Unit: a serial-less open spell is legal — a tent, or a radio whose serial is not typed in yet", () => {
   const u = activeUnit();
   u.serial_history[0].serial_number = null;

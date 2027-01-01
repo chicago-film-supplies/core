@@ -295,7 +295,7 @@ Deno.test("walker: masks destination instructions on OrderSchema", async () => {
       uid: "org10000000000000000",
       // The customer name lives in the CHAIN now (api-cloudrun#780), and it
       // still carries `pii: "mask"` there — which is what this walker checks.
-      path: [{ uid: "org10000000000000000", name: "Acme Inc", derived: false }],
+      path: [{ uid: "org10000000000000000", name: "Acme Inc", level: "organization" }],
       xero_id: null,
     },
     destinations: [

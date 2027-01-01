@@ -35,7 +35,6 @@ import {
 import { reclassPairReversal, standaloneReversalRefusal } from "../src/utils/movements.ts";
 import { buildDocumentTaxContext } from "../src/utils/taxes.ts";
 import { type ComponentDraft, normalizeAuthoredComponents } from "../src/utils/products.ts";
-import { derivedProjectOf, isOrgDerived } from "../src/utils/organizations.ts";
 import { type RebookLine, rebookProblems } from "../src/utils/custody.ts";
 import { documentRenderRows, getGroupPath, itemDividers, ORDER_ITEM_LEVELS, type LineItem, type StructuralItem } from "../src/utils/orders.ts";
 
@@ -348,23 +347,6 @@ Deno.test("row 9: zero-priced siblings sort first, so the optimistic order is th
   ]);
   // The input is not reordered.
   assertEquals(input.map((c) => c.uid), [fid("A"), fid("B"), fid("C")]);
-});
-
-// ── Row 10: derived org nodes ────────────────────────────────────────
-
-Deno.test("row 10: a derived node is read off its OWN segment; its project is found under the root", () => {
-  const seg = (uid: string, derived = false) => ({ uid, name: uid, derived });
-  const root = { uid: "R", path: [seg("R")] };
-  const def = { uid: "D", path: [seg("R"), seg("D", true)] };
-  const proj = { uid: "P", path: [seg("R"), seg("P")] };
-  const grand = { uid: "G", path: [seg("R"), seg("P"), seg("G", true)] };
-  assertEquals([root, def, proj].map((n) => isOrgDerived(n)), [false, true, false]);
-  // An index-sourced segment carries no `derived`, so reads false.
-  // @ts-expect-error an index-sourced segment legitimately lacks the required `derived`
-  assertEquals(isOrgDerived({ path: [{ uid: "R", name: "R" }] }), false);
-  assertEquals(isOrgDerived(null), false);
-  assertEquals(derivedProjectOf([root, proj, def, grand], "R"), def);
-  assertEquals(derivedProjectOf([root, proj, grand], "R"), null);
 });
 
 // ── Row 11: document render rows ─────────────────────────────────────

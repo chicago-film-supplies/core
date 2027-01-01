@@ -228,11 +228,9 @@ export {
 export {
   OrganizationSchema,
   OrganizationContact,
-  ORG_LEVELS,
   CreateOrganizationInput,
   UpdateOrganizationInput,
   NewContactInput,
-  type OrgLevel,
   type Organization,
   type OrganizationContactType,
   type CreateOrganizationInputType,
@@ -241,6 +239,7 @@ export {
   type OrganizationMergePreview,
   type OrganizationMergePreviewNode,
   type OrganizationMergeResult,
+  type OrganizationMergeRoleGain,
 } from "./organization.ts";
 
 export {
@@ -653,7 +652,12 @@ export {
   exchangedForKey,
   exchangedForOf,
   UidNameRef,
+  ORG_LEVELS,
+  OrgPath,
   OrgPathNode,
+  orgPathLevelIssue,
+  type OrgLevel,
+  type OrgPathLevelIssue,
   type OrgPathNodeType,
   ActorRef,
   InitiatorRef,
@@ -677,6 +681,7 @@ export {
   buildSupplierSnapshot,
   DocumentOrganizationSnapshot,
   SupplierSnapshot,
+  SupplierSnapshotInput,
   toRegionCode,
   toUsStateCode,
   isIllinoisPostcode,

@@ -39,8 +39,8 @@ import {
   OrgSnapshotCore,
   type OrgPathNodeType,
   TimestampFields,
-  UidNameRef,
-  type UidNameRefType,
+  SupplierSnapshot,
+  type SupplierSnapshotType,
 } from "./common.ts";
 import { CommentBody, type CommentBodyJson } from "./comment.ts";
 import { CUSTODY_LADDERS, CUSTODY_WORK_SECTIONS, type CustodyWorkSection } from "./custody-ladders.ts";
@@ -288,13 +288,13 @@ export interface CardPurchasesSourceType {
   /** The purchase's `number`, displayed `PO-n`. */
   number: number;
   /** The purchase's `supplier` snapshot — who the units go back to. */
-  supplier: UidNameRefType;
+  supplier: SupplierSnapshotType;
 }
 
 /** Zod schema for CardPurchasesSourceType. */
 export const CardPurchasesSource: z.ZodType<CardPurchasesSourceType> = z.strictObject({
   number: z.int().min(1),
-  supplier: UidNameRef.meta({ label: "Supplier" }),
+  supplier: SupplierSnapshot,
 });
 
 // ── Firestore document ──────────────────────────────────────────────

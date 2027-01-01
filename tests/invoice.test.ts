@@ -153,7 +153,7 @@ const validInvoice = {
   counterparty: {
     uid: "testorg1000000000000",
     // Required since core#77 — every stored snapshot carries the frozen chain.
-    path: [{ uid: "testorg1000000000000", name: "Acme Corp", derived: false }],
+    path: [{ uid: "testorg1000000000000", name: "Acme Corp", level: "organization" }],
     xero_id: null,
     billing_address: null,
   },

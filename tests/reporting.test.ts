@@ -122,14 +122,14 @@ Deno.test("🔴 every anchor names a real stored field on the invoice document",
 
 const REPORT = {
   scope: { kind: "organization", uid: "a".repeat(20), uids: ["a".repeat(20)] },
-  organization_path: [{ uid: "a".repeat(20), name: "Netflix Productions, LLC", derived: false }],
+  organization_path: [{ uid: "a".repeat(20), name: "Netflix Productions, LLC", level: "organization" }],
   anchor: "due_date",
   as_of_invoice_date: "2026-09-07T00:00:00.000-05:00",
   as_of_payment_date: "2026-09-07T00:00:00.000-05:00",
   rows: [{
     uid: "b".repeat(20),
     number: 2247,
-    organization_path: [{ uid: "a".repeat(20), name: "Netflix Productions, LLC", derived: false }],
+    organization_path: [{ uid: "a".repeat(20), name: "Netflix Productions, LLC", level: "organization" }],
     anchor_date: "2026-08-01T00:00:00.000-05:00",
     days_overdue: 37,
     bucket: "31-60",
@@ -142,7 +142,7 @@ const REPORT = {
   },
   organizations: [{
     uid: "a".repeat(20),
-    organization_path: [{ uid: "a".repeat(20), name: "Netflix Productions, LLC", derived: false }],
+    organization_path: [{ uid: "a".repeat(20), name: "Netflix Productions, LLC", level: "organization" }],
     totals: {
       buckets: AGING_BUCKETS.map((b) => ({ bucket: b, amount_cents: b === "31-60" ? 44350 : 0 })),
       credit_cents: 0,
@@ -247,7 +247,7 @@ Deno.test("🔴 a grouped node carrying a composed `name` beside its chain is RE
 // refinement rather than a test is to make a statement that does not add up
 // unrepresentable.
 
-const ORG = [{ uid: "a".repeat(20), name: "Netflix Productions, LLC", derived: false }];
+const ORG = [{ uid: "a".repeat(20), name: "Netflix Productions, LLC", level: "organization" }];
 
 const STATEMENT = {
   scope: { kind: "organization", uid: "a".repeat(20), uids: ["a".repeat(20)] },

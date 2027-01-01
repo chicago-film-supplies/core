@@ -1,4 +1,5 @@
 import { assertEquals } from "@std/assert";
+import { buildSupplierSnapshot } from "../src/schemas/mod.ts";
 import { type Card, CardSchema, CreateCardInput, UpdateCardInput } from "../src/schemas/card.ts";
 import { mockTimestamp } from "./helpers/timestamp.ts";
 import { getTestDoc } from "../src/schemas/testing.ts";
@@ -59,7 +60,7 @@ const validCard = {
   },
   organization: {
     uid: "org10000000000000000",
-    path: [{ uid: "org10000000000000000", name: "Acme Productions", derived: false }],
+    path: [{ uid: "org10000000000000000", name: "Acme Productions", level: "organization" }],
   },
   ...keyed([{ collection: "fulfillments", uid: "order100000000000000" }]),
   fulfillments: { leg: "start", customer_collecting: false },
@@ -437,7 +438,7 @@ function purchaseCard(over: Partial<Card> = {}) {
     destination: null,
     organization: null,
     ...keyed([{ collection: "purchases", uid: PO }]),
-    purchases: { number: 212, supplier: { uid: "testsupp100000000000", name: "Baycom" } },
+    purchases: { number: 212, supplier: buildSupplierSnapshot({ uid: "testsupp100000000000", name: "Baycom" }) },
     locked: [...PURCHASE_CARD_LOCKED],
     ...over,
   }, { now: mockTimestamp });

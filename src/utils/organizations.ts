@@ -13,6 +13,7 @@ import {
   type JurisdictionType,
   type NamePartsInput,
   ORG_LEVELS,
+  orgPathLevelIssue,
   type OrgLevel,
   type OrgPathNodeType,
   type Organization,
@@ -43,42 +44,36 @@ export const ORG_NAME_DELIMITER = " / ";
 const ELISION = "…";
 
 /**
- * The level a node sits at, read off `path` — never stored, so it cannot drift.
+ * The level of a node: its own `path` entry's, the last one.
  *
- * ⚠️ **THROWS on a path outside `[1, ORG_LEVELS.length]` rather than returning
- * `null`.** `path` has been `.min(1).max(3)` and required since
- * `@cfs/core@10.0.0-beta.305`, so a pathless or over-deep organization is
- * unwritable and every `=== null` test on this was a dead branch — while the
- * `| null` return kept callers writing them, and kept the question *"is this a
- * department?"* spelled four different ways across three repos. The throw is
- * what makes the narrowed type honest: a caller holding RAW Firestore data
- * rather than a parsed document (an audit, a Typesense translate) must ask
- * about `path` itself before asking this.
+ * ⚠️ **Never read a level from `path.length`.** A department may hang directly under an
+ * organization, at the position a project also has.
+ *
+ * ⚠️ **THROWS when the last entry states no level, rather than returning `null`.** Every
+ * parsed document has one, so a caller holding RAW Firestore data (an audit, a Typesense
+ * translate) asks about `path` itself before asking this.
  */
 export function orgLevel(node: Pick<Organization, "path">): OrgLevel {
-  const depth = node.path?.length;
-  if (depth === undefined || depth < 1 || depth > ORG_LEVELS.length) {
+  const level = node.path?.at(-1)?.level;
+  if (level === undefined) {
     throw new Error(
-      `organization path depth ${depth ?? "(no path)"} is outside the ${ORG_LEVELS.length}-level tree ` +
-        `(${ORG_LEVELS.join(" → ")}) — \`path\` is required and bounded, so this document did not come ` +
-        `through OrganizationSchema. Check \`path\` before asking for a level.`,
+      `an organization path states a level on every entry (${ORG_LEVELS.join(", ")}), and this one has ` +
+        `${node.path?.length ? "none on its last" : "no entries"} — it did not come through OrganizationSchema. ` +
+        `Check \`path\` before asking for a level.`,
     );
   }
-  return ORG_LEVELS[depth - 1];
+  return level;
 }
 
-/** Is this node a ROOT — the top of its tree, depth 1? */
+/** Is this node a ROOT — the top of its tree? */
 export function isOrgRoot(node: Pick<Organization, "path">): boolean {
   return orgLevel(node) === "organization";
 }
 
 /**
- * Is this node a DEPARTMENT — the deepest level, the one that states neither a
- * billing address nor a tax axis and therefore inherits both?
- *
- * ⭐ **The one spelling.** `path.length === 3`, `path?.length === ORG_LEVELS.length`
- * and `orgLevel(n) === "department"` were all in live use; the literal `3` was
- * sixty lines above two invariants using `ORG_LEVELS.length`, inside one file.
+ * Is this node a DEPARTMENT — the level that states neither a billing address nor a
+ * tax axis and therefore inherits both? It hangs under a project, or directly under an
+ * organization.
  */
 export function isOrgDepartment(node: Pick<Organization, "path">): boolean {
   return orgLevel(node) === "department";
@@ -91,47 +86,11 @@ export function orgRootUid(node: Pick<Organization, "path">): string {
 
 /**
  * This node's parent — `path.at(-2).uid`, or `null` when this node IS a root.
- *
- * ⚠️ **`null` now has exactly ONE meaning: a root.** It used to have two — a
- * root, and a node with no `path` yet — and the second is gone with the
- * pathless document (see {@link orgLevel}). A caller may read `null` as
- * *"nothing above this"* without a second check.
+ * A department's parent is a project or an organization: ask {@link orgSlots} which.
  */
 export function orgParentUid(node: Pick<Organization, "path">): string | null {
   const path = node.path;
   return path.length < 2 ? null : path[path.length - 2].uid;
-}
-
-/**
- * Is this node an auto-minted `(default)` placeholder — `derived` on its OWN
- * `path` segment (core#130 row 10)?
- *
- * 🔴 **Hand this a Firestore row, never a Typesense hit.** The index declares
- * `path` and `path.name` but not `path.derived`, so an index-sourced chain
- * answers `undefined` for every segment and this reads `false` for a real
- * placeholder.
- *
- * A placeholder states no business fact (invariants 10 and 12): no billing
- * address, no tax axes, and its documents bill to its root's Xero contact.
- */
-export function isOrgDerived(node: Pick<Organization, "path"> | null | undefined): boolean {
-  return node?.path?.at(-1)?.derived === true;
-}
-
-/**
- * The derived `(default)` project directly under `orgUid` among `nodes`, or
- * `null`. Same sourcing rule as {@link isOrgDerived}.
- *
- * ⚠️ **There can be more than one, and the server is what prevents it.**
- * Sibling-name uniqueness is scoped to NON-derived siblings (invariant 6), so a
- * second `(default)` would coexist rather than be refused; the mint-or-reuse
- * path reuses the FIRST, and so does this.
- */
-export function derivedProjectOf<T extends Pick<Organization, "uid" | "path">>(
-  nodes: readonly T[],
-  orgUid: string,
-): T | null {
-  return orgChildren(nodes, orgUid, { live: false }).find(isOrgDerived) ?? null;
 }
 
 /** This node's OWN name — one segment, not the composed label. */
@@ -140,7 +99,7 @@ export function orgOwnName(node: Pick<Organization, "path">): string {
   return path[path.length - 1].name;
 }
 
-/** What {@link orgSlots} answers: the entry an operator named at each level, or `null`. */
+/** What {@link orgSlots} answers: the entry at each level, or `null`. */
 export interface OrgSlots {
   organization: OrgPathNodeType | null;
   project: OrgPathNodeType | null;
@@ -148,19 +107,13 @@ export interface OrgSlots {
 }
 
 /**
- * A path as the three slots an organization picker shows. An empty path (a draft)
- * answers three `null`s.
- *
- * ⚠️ **A derived `(default)` entry answers `null`**: nobody named it, and every
- * label drops it. A caller that needs the node a department hangs from asks
- * {@link orgParentUid}, never `project.uid`.
+ * A path as the three slots an organization picker shows, each filled by the level its
+ * entry states: a department directly under a customer leaves the project slot `null`.
+ * An empty path (a draft) answers three `null`s.
  */
 export function orgSlots(path: readonly OrgPathNodeType[]): OrgSlots {
-  const named = (index: number): OrgPathNodeType | null => {
-    const entry = path[index];
-    return entry === undefined || entry.derived ? null : entry;
-  };
-  return { organization: named(0), project: named(1), department: named(2) };
+  const at = (level: OrgLevel): OrgPathNodeType | null => path.find((entry) => entry.level === level) ?? null;
+  return { organization: at("organization"), project: at("project"), department: at("department") };
 }
 
 /** What a walk over a list of tree rows reads from each one. */
@@ -199,7 +152,7 @@ export function orgDescendants<T extends OrgTreeRow>(
 
 /**
  * The levels a node AT `level` may hang under: every level above it, and none for an
- * organization. So a department may be asked to hang under a customer.
+ * organization. So a department may hang under a customer.
  *
  * ⚠️ **Pass the level the node will HAVE, not the one it has now**: a customer moved
  * under another becomes a project. And this answers for the node alone. Whether what
@@ -211,8 +164,8 @@ export function orgParentLevels(level: OrgLevel): readonly OrgLevel[] {
 
 /**
  * Does this node INHERIT its billing address and both tax axes, rather than state
- * them? A department does, and so does a derived `(default)` placeholder: the nodes
- * on which `OrganizationSchema` refuses a stated value (invariants 10 to 12).
+ * them? A department does, under a project or directly under a customer: the nodes on
+ * which `OrganizationSchema` refuses a stated value (invariants 11 and 12).
  *
  * A DRAFT has no `path` yet, so naming a department type also answers `true`: only a
  * department may carry one (invariant 8). No node answers `false`.
@@ -223,7 +176,7 @@ export function inheritsFromParent(
   if (!node) return false;
   if (node.uid_department_type != null) return true;
   const { path } = node;
-  return path !== undefined && path.length > 0 && (isOrgDerived({ path }) || isOrgDepartment({ path }));
+  return path !== undefined && path.length > 0 && isOrgDepartment({ path });
 }
 
 /**
@@ -275,10 +228,8 @@ export function organizationContactRow(
  * api-cloudrun's Xero boundary, so the label a customer sees on an invoice and
  * the label the operator sees in the picker cannot drift.
  *
- * **Non-empty by construction.** A root is always operator-named (invariant 2,
- * enforced in `schemas/organization.ts`), so at least one segment always
- * survives the `derived` filter and this can never return `""` — which is what
- * satisfies the nine embedded snapshots' own `.min(1)` without a second check.
+ * **Non-empty for every stored path**: a path has at least one entry and every entry
+ * has a name. Only an empty array (a draft) answers `""`.
  *
  * ## When it does not fit
  *
@@ -290,8 +241,8 @@ export function organizationContactRow(
  *
  * The order is **elide the middle, then shorten the ROOT — never the tail**:
  *
- * 1. Drop `derived` segments and join.
- * 2. Over budget with ≥3 segments: replace the middle with `…`.
+ * 1. Join every entry's name.
+ * 2. Over budget with something between the root and the leaf: replace it with `…`.
  * 3. Still over: shorten the ROOT, keeping the leaf whole. The leaf is the
  *    identity — it is what maps to a Xero contact and therefore to a receivable
  *    — so truncating the tail is precisely the wrong end. That is what
@@ -305,11 +256,7 @@ export function composeOrgName(
   options: { delimiter?: string; maxLength?: number } = {},
 ): string {
   const { delimiter = ORG_NAME_DELIMITER, maxLength } = options;
-  const named = path.filter((n) => !n.derived).map((n) => n.name);
-  // A path with no operator-named node cannot occur under invariant 2, but a
-  // caller may hand us a bare array — fall back to the whole chain rather than
-  // returning "".
-  const segments = named.length > 0 ? named : path.map((n) => n.name);
+  const segments = path.map((n) => n.name);
   if (segments.length === 0) return "";
 
   const full = segments.join(delimiter);
@@ -338,8 +285,8 @@ export function composeOrgName(
 
 /** Why {@link OrganizationTreeError} refused a path. */
 export type OrganizationTreeErrorReason =
-  /** The node would sit below the last level. */
-  | "too_deep"
+  /** A level would not come after the one above it: a project under a project, anything under a department. */
+  | "wrong_level"
   /** One organization would appear twice in the path: a node under itself. */
   | "repeated"
   /** The node to rehang is not below the one that moved. */
@@ -370,19 +317,19 @@ export function organizationNodeFields(
 ): Pick<Organization, "path" | "query_by_path" | "name_key"> {
   const own = path.at(-1);
   if (own === undefined) throw new Error("an organization path cannot be empty — its last entry is the node itself");
-  if (path.length > ORG_LEVELS.length) {
-    throw new OrganizationTreeError(
-      `the organization tree is ${ORG_LEVELS.length} levels (${ORG_LEVELS.join(" → ")}); ` +
-        `hanging ${own.uid} under ${path[path.length - 2].uid} would make it ${path.length}. ` +
-        `A season is part of the PROJECT title, not a fourth level.`,
-      "too_deep",
-    );
-  }
   const uids = path.map((entry) => entry.uid);
   if (new Set(uids).size !== uids.length) {
     throw new OrganizationTreeError(
       `organization ${own.uid} would appear twice in its own path — a node cannot be its own ancestor`,
       "repeated",
+    );
+  }
+  const wrongLevel = orgPathLevelIssue(path);
+  if (wrongLevel !== null) {
+    throw new OrganizationTreeError(
+      `${wrongLevel.message} (${path.map((entry) => `${entry.name}: ${entry.level}`).join(" → ")}). ` +
+        `A season is part of the PROJECT title, not a level of its own.`,
+      "wrong_level",
     );
   }
   return { path: path.map((entry) => ({ ...entry })), query_by_path: uids, name_key: foldName(own.name) };
@@ -398,7 +345,9 @@ export function renameInOrgPath(path: readonly OrgPathNodeType[], uid: string, n
 
 /**
  * The path of a node below `movedUid` once that node's own path is `movedPath`: the new
- * path, then everything that was below the moved node.
+ * path, then everything that was below the moved node. Each entry below keeps its own
+ * level, so a department stays a department wherever its parent goes, and only the moved
+ * node's entry can change level: `movedPath` states the one it will have.
  *
  * Refuses ({@link OrganizationTreeError}) a node that is not below `movedUid`, and a
  * result the tree cannot hold. Run it over a whole subtree before writing any of it.
@@ -418,14 +367,14 @@ export function rehangOrgPath(
   return organizationNodeFields([...movedPath, ...path.slice(index + 1)]).path;
 }
 
-/** Are two paths the same, entry by entry: uid, name and `derived`? Two absent paths are. */
+/** Are two paths the same, entry by entry: uid, name and level? Two absent paths are. */
 export function sameOrgPath(
   a: readonly OrgPathNodeType[] | undefined,
   b: readonly OrgPathNodeType[] | undefined,
 ): boolean {
   if (a === undefined || b === undefined) return a === b;
   return a.length === b.length &&
-    a.every((entry, i) => entry.uid === b[i].uid && entry.name === b[i].name && entry.derived === b[i].derived);
+    a.every((entry, i) => entry.uid === b[i].uid && entry.name === b[i].name && entry.level === b[i].level);
 }
 
 /**
@@ -435,12 +384,15 @@ export function sameOrgPath(
  * over-claim an intermediate, so the server derives it from the RESOLVED parent
  * or not at all.
  *
+ * The caller states the node's level, because its parent does not give it: under an
+ * organization a node may be a project or a department.
+ *
  * Throws rather than returning a partial result, because every caller is a write
  * path and a silently-wrong `path` is a row identity that addresses the wrong
  * subtree.
  */
 export function computeOrganizationNode(
-  node: { uid: string; name: string; derived: boolean },
+  node: { uid: string; name: string; level: OrgLevel },
   parent: Pick<Organization, "uid" | "path"> | null,
 ): { path: OrgPathNodeType[]; query_by_path: string[]; name_key: string } {
   if (parent !== null && (parent.path === undefined || parent.path.length === 0)) {
@@ -448,7 +400,7 @@ export function computeOrganizationNode(
   }
   return organizationNodeFields([
     ...(parent?.path ?? []),
-    { uid: node.uid, name: node.name, derived: node.derived },
+    { uid: node.uid, name: node.name, level: node.level },
   ]);
 }
 
@@ -469,12 +421,16 @@ export interface SiblingCollision {
  *
  * `node` may be one that does not exist yet, or not there yet: give it the path it
  * would have ({@link computeOrganizationNode}). `siblings` are the nodes it would sit
- * beside; the node itself and rows at another depth are ignored.
+ * beside, and the caller picks them: the children of one parent, or every root. The node
+ * itself and rows at another level are ignored.
  *
+ * - ⚠️ **A project and a department under one customer never collide here**, though they
+ *   are children of the same node: neither may become the other, so neither can merge into
+ *   the other. What keeps their names apart is the writer's own rule, that no project is
+ *   named like a department type, and no type like a project.
  * - ⚠️ **A TOMBSTONE takes no part, on either side** (api-cloudrun#978). It keeps its
  *   name under its old parent, so a live node may take that name again, and a parent
  *   rename still re-validates the tombstone itself.
- * - A derived `(default)` holds no name: nobody chose it.
  * - An INDIVIDUAL holds no name, on either side: two people may share one.
  * - A department's type is compared by uid, and ⚠️ only where the rows carry
  *   `uid_department_type`. Rows read without it collide by name alone.
@@ -486,17 +442,17 @@ export function siblingCollisions(
   const own = node.path.at(-1);
   if (own === undefined || isOrgTombstone(node)) return [];
   const beside = siblings.filter((sib) =>
-    sib.uid !== node.uid && sib.path?.length === node.path.length && !isOrgTombstone(sib)
+    sib.uid !== node.uid && sib.path?.at(-1)?.level === own.level && !isOrgTombstone(sib)
   );
   const collisions: SiblingCollision[] = [];
-  if (!own.derived && !node.individual) {
+  if (!node.individual) {
     const key = foldName(own.name);
     for (const sib of beside) {
-      if (sib.individual || isOrgDerived(sib) || foldName(orgOwnName(sib)) !== key) continue;
+      if (sib.individual || foldName(orgOwnName(sib)) !== key) continue;
       collisions.push({ uid: sib.uid, kind: "name" });
     }
   }
-  if (node.uid_department_type != null && isOrgDepartment(node)) {
+  if (node.uid_department_type != null && own.level === "department") {
     for (const sib of beside) {
       if (sib.uid_department_type === node.uid_department_type) collisions.push({ uid: sib.uid, kind: "department_type" });
     }
@@ -507,15 +463,15 @@ export function siblingCollisions(
 /**
  * The THREE tree invariants that need MORE than one document — 5, 6 and 6b.
  *
- * 🔴 **The one-document invariants are NOT here, deliberately** — 1, 2, 3, 4,
- * the one-document half of 8, and 10, 11, 12, 13 live on `OrganizationSchema` as a
+ * 🔴 **The one-document invariants are NOT here, deliberately** — 1, 4, the
+ * one-document half of 8, and 11 to 16 live on `OrganizationSchema` as a
  * `superRefine`, because they read one document and nothing else, and that
- * independence is what keeps this function honest. (7, the depth bound, is
- * enforced where `path` is BUILT — {@link organizationNodeFields} throws — so
- * there is nothing left for a validator to re-check.)
+ * independence is what keeps this function honest. (7, the order of the levels, is
+ * `OrgPath`'s own rule, and {@link organizationNodeFields} throws on it where `path`
+ * is BUILT.)
  * Invariant 5 is a fixed-point check — *"my path is my parent's path plus me"* —
  * defined in terms of {@link computeOrganizationNode} and therefore only ever
- * able to agree with it. It is safe **because** nine properties that hold
+ * able to agree with it. It is safe **because** properties that hold
  * independently of the walk stand beside it. A guard that can only consult its
  * own oracle is not a guard: that is exactly the shape that certified 79
  * provably-wrong item paths as clean, corpus-wide.
@@ -552,7 +508,7 @@ export function validateOrganizationTree(
   }
   const typeClash = collisions.find((c) => c.kind === "department_type");
   if (typeClash !== undefined) {
-    violations.push(`a sibling (${typeClash.uid}) under the same project already uses department type ${node.uid_department_type}`);
+    violations.push(`a sibling (${typeClash.uid}) under the same parent already uses department type ${node.uid_department_type}`);
   }
 
   return violations;
@@ -623,8 +579,8 @@ export type OrgAncestors<F = OrgAncestorFacts> = ReadonlyMap<string, F | null>;
 /**
  * Refuse an `ancestors` map that is missing a node the chain names.
  *
- * ⭐ **A root asserts nothing** — its `path.slice(0, -1)` is empty, so the
- * depth-1 case is correct by construction rather than by a caller remembering to
+ * ⭐ **A root asserts nothing** — its `path.slice(0, -1)` is empty, so that
+ * case is correct by construction rather than by a caller remembering to
  * pass `new Map()`.
  */
 export function assertOrgAncestorsComplete(
@@ -650,7 +606,7 @@ export function assertOrgAncestorsComplete(
  *
  * 🔴 **The one builder, and the only one — there is no longer a function that
  * returns an UNRESOLVED snapshot.** A department states neither a billing
- * address nor a tax axis (`OrganizationSchema` invariants 10–12), so a builder
+ * address nor a tax axis (`OrganizationSchema` invariants 11 and 12), so a builder
  * that froze the addressed node's own fields wrote `null` / `false` onto every
  * department document. That used to be a grep with an allowlist in
  * api-cloudrun's test suite; it is now unrepresentable.
@@ -742,12 +698,6 @@ export interface ResolvedBillingAddress {
  * rule — and the corpus proves it matters: `20th Television` states its
  * Burbank corporate address while its production bills at Cinespace Chicago.
  *
- * ⭐ **A derived `(default)` placeholder needs no special case here.** Invariant
- * 10 in `OrganizationSchema` makes its `billing_address` unstorable, so the walk
- * passes through it to the root by construction rather than by a filter that
- * could drift from the schema. That is the whole return on stating the
- * invariant rather than policing it.
- *
  * ⚠️ **A missing or tombstoned ancestor states nothing rather than throwing** —
  * see {@link OrgAncestors} for why the walk swallows both and where the
  * difference IS enforced. A chain naming a node that no longer exists is a
@@ -809,10 +759,9 @@ export interface ResolvedTaxAxes {
  * document rule (`org.tax_exempt || doc.tax_exempt === true`) is already sticky
  * in exactly this direction, so a project may add one and never remove one.
  *
- * ⭐ **A derived `(default)` placeholder and a department need no special case.**
- * `OrganizationSchema`'s invariant 12 makes both axes unstorable on them, so the
- * walk passes through by construction — the same return `resolveBillingAddress`
- * gets from invariants 10 and 11.
+ * ⭐ **A department needs no special case**, under a project or directly under its
+ * customer: `OrganizationSchema`'s invariant 12 makes both axes unstorable on it, so
+ * the walk passes through by construction.
  *
  * ⚠️ **A missing or tombstoned ancestor states nothing rather than throwing**,
  * for the same reason as the billing walk ({@link OrgAncestors}). That does mean
@@ -1008,34 +957,30 @@ export function validateMergeLinks(
 //
 // `api-cloudrun/.claude/plans/customer-access-scoping.md`, *Which nodes a role covers*:
 //
-// - No named project, or one: a role on the company covers the company, its
-//   project and the departments. The screen shows no checkboxes.
-// - More than one named project: checkboxes — the company itself, then each
-//   project — with Select all. A project includes its departments.
-// - Automatic `(default)` projects are never shown or counted: they, and their
-//   departments, belong to the company itself.
+// - No project, or one: a role on the company covers the company, its project and
+//   the departments. The screen shows no checkboxes.
+// - More than one project: checkboxes — the company itself, then each project —
+//   with Select all. A project includes its departments.
+// - A department directly under the company belongs to the company itself.
 // - Select all means the projects that exist NOW. A grant is written onto each
 //   chosen node when it is made, so a project added later is in no one's grant.
 
 /** What a person ticked when giving a role at one company tree. */
 export interface RoleNodeChoice {
-  /** The company itself (and, with at most one named project, everything under it). */
+  /** The company itself and its direct departments (with at most one project, everything under it). */
   company: boolean;
-  /** Named projects ticked. Each brings its departments. */
+  /** Projects ticked. Each brings its departments. */
   projects: readonly string[];
 }
 
 type TreeNode = Pick<Organization, "uid" | "path">;
 
 /**
- * The named (operator-made, non-`(default)`) projects of the tree rooted at
- * `rootUid` among `nodes`, in the order given. The checkboxes the role screen
- * offers are these, and only when there are more than one.
- *
- * Hand this Firestore rows, never Typesense hits (see {@link isOrgDerived}).
+ * The projects of the tree rooted at `rootUid` among `nodes`, in the order given. The
+ * checkboxes the role screen offers are these, and only when there are more than one.
  */
 export function roleChoiceProjects<T extends TreeNode>(nodes: readonly T[], rootUid: string): T[] {
-  return nodes.filter((n) => n.path.length === 2 && orgRootUid(n) === rootUid && !isOrgDerived(n));
+  return nodes.filter((n) => orgLevel(n) === "project" && orgRootUid(n) === rootUid);
 }
 
 /**
@@ -1044,7 +989,7 @@ export function roleChoiceProjects<T extends TreeNode>(nodes: readonly T[], root
  *
  * `nodes` must be the WHOLE tree rooted at `rootUid` (other trees' nodes are
  * ignored). Returns `null` when the choice names something that is not a
- * selectable project of this tree — a department, a `(default)` project, the
+ * selectable project of this tree — a department, the
  * root, another tree's node, a uid not present — so the caller refuses rather
  * than guess. An empty choice returns `[]`.
  */
@@ -1054,18 +999,14 @@ export function roleChoiceNodes(
   choice: RoleNodeChoice,
 ): string[] | null {
   const tree = nodes.filter((n) => n.path.length >= 1 && orgRootUid(n) === rootUid);
-  if (!tree.some((n) => n.uid === rootUid && n.path.length === 1)) return null;
-  const named = roleChoiceProjects(tree, rootUid);
-  const namedUids = new Set(named.map((n) => n.uid));
-  if (choice.projects.some((uid) => !namedUids.has(uid))) return null;
-
-  /** The project (depth-2 node) a node sits under, or null for the root. */
-  const projectOf = (n: TreeNode): string | null => (n.path.length >= 2 ? n.path[1].uid : null);
+  if (!tree.some((n) => n.uid === rootUid && isOrgRoot(n))) return null;
+  const projects = new Set(roleChoiceProjects(tree, rootUid).map((n) => n.uid));
+  if (choice.projects.some((uid) => !projects.has(uid))) return null;
 
   const covered = new Set<string>();
   for (const n of tree) {
-    const project = projectOf(n);
-    const ownedByCompany = project === null || !namedUids.has(project) || named.length <= 1;
+    const project = orgSlots(n.path).project?.uid ?? null;
+    const ownedByCompany = project === null || !projects.has(project) || projects.size <= 1;
     if (choice.company && ownedByCompany) covered.add(n.uid);
     if (project !== null && choice.projects.includes(project)) covered.add(n.uid);
   }

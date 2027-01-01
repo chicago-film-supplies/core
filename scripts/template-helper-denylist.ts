@@ -163,8 +163,6 @@ export const TEMPLATE_HELPER_DENYLIST: Record<string, string[]> = {
     "sameOrgPath",
     "siblingCollisions",
     "toOrgAncestorFacts",
-    // core#130 row 10: finds a node in a SUBTREE list, which no render context holds.
-    "derivedProjectOf",
     // Which nodes a role grant covers: a write-path concern over a whole tree,
     // which no render context holds.
     "roleChoiceNodes",

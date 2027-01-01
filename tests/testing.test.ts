@@ -84,17 +84,15 @@ const OVERRIDES: Record<string, Record<string, unknown>> = {
   // — a CROSS-FIELD equality, which is exactly the class the walker's docstring
   // says it cannot derive: it can generate a valid `path` and a valid
   // `query_by_path` independently, and no structural rule makes the second echo
-  // the first. Invariants 1 and 3 are the same shape (`path.at(-1).uid === uid`,
-  // `derived_from === null ⟺ path.at(-1).derived === false`), so all three are
-  // satisfied here by one hand-written node.
+  // the first. Invariant 1 is the same shape (`path.at(-1).uid === uid`), so both
+  // are satisfied here by one hand-written node.
   //
   // ⭐ It counts as the walker keeping up, not falling behind: nothing about the
   // structure changed, a schema gained a cross-field refinement — the one thing
   // this list exists to absorb.
   organization: {
-    path: [{ uid: "AAAAAAAAAAAAAAAAAAAA", name: "Fixture Org", derived: false }],
+    path: [{ uid: "AAAAAAAAAAAAAAAAAAAA", name: "Fixture Org", level: "organization" }],
     query_by_path: ["AAAAAAAAAAAAAAAAAAAA"],
-    derived_from: null,
     uid_department_type: null,
   },
   // ⚠️ **Third entry, added when the DESTINATION tree's `path` became required**

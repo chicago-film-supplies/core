@@ -3147,12 +3147,39 @@ export const AddressInput: z.ZodType<AddressType | null> = extendChecked(Address
 
 // ── Organization tree ───────────────────────────────────────────────
 
+/**
+ * The three levels of the organization tree, highest first. The order is the rule:
+ * a node may hang only under a node of an earlier level ({@link OrgPath}).
+ *
+ * ⚠️ **`as const` on a tuple is the core#43 construct**: its declaration is not
+ * syntactically derivable, so JSR publishes a wrong `.d.ts` unless the type is written
+ * out, as it is here.
+ */
+export const ORG_LEVELS: readonly ["organization", "project", "department"] = [
+  "organization",
+  "project",
+  "department",
+] as const;
+
+/** One level of the organization tree. */
+export type OrgLevel = typeof ORG_LEVELS[number];
+
 /** One node of an organization's ancestor chain. */
 export interface OrgPathNodeType {
   uid: string;
   name: string;
-  derived: boolean;
+  /**
+   * Which level this node is at. Stored because position does not give it: a
+   * department may hang directly under an organization, where a project also hangs.
+   */
+  level: OrgLevel;
 }
+
+const orgPathNodeShape = {
+  uid: FirestoreId,
+  name: z.string().min(1).max(100).meta({ pii: "mask" }),
+  level: z.enum(ORG_LEVELS),
+};
 
 /**
  * One node of the chain.
@@ -3175,14 +3202,64 @@ export interface OrgPathNodeType {
  * classification with the gate still green. Inside a node the segment is
  * literally `name`, and the existing gate keeps working.
  *
- * `derived` marks an AUTO-MINTED node — readable from this document alone, with
- * no ancestor fan-out, which is what lets a leaf render its own label.
+ * An array of these is {@link OrgPath}, never `z.array(OrgPathNode)`: the rule on the
+ * levels lives on the array.
  */
-export const OrgPathNode: z.ZodType<OrgPathNodeType> = z.strictObject({
-  uid: FirestoreId,
-  name: z.string().min(1).max(100).meta({ pii: "mask" }),
-  derived: z.boolean(),
-});
+export const OrgPathNode: z.ZodType<OrgPathNodeType> = z.strictObject(orgPathNodeShape);
+
+/** Where a path breaks the rule on its levels, and why. */
+export interface OrgPathLevelIssue {
+  /** The entry at fault. */
+  index: number;
+  message: string;
+}
+
+/**
+ * The first entry of `path` whose level the tree cannot hold, or `null`: the first
+ * entry is an organization, and each level comes after the one above it. So a project
+ * under a project, anything under a department and a department at the top are all
+ * refused, and a path holds at most one entry per level. An empty path has no issue here.
+ */
+export function orgPathLevelIssue(path: readonly Pick<OrgPathNodeType, "level">[]): OrgPathLevelIssue | null {
+  for (const [index, { level }] of path.entries()) {
+    if (index === 0) {
+      if (level !== "organization") {
+        return { index, message: `the first entry of a path is an organization, and this one is a ${level}` };
+      }
+      continue;
+    }
+    const above = path[index - 1].level;
+    if (ORG_LEVELS.indexOf(level) <= ORG_LEVELS.indexOf(above)) {
+      const named = (l: OrgLevel): string => l === "organization" ? "an organization" : `a ${l}`;
+      return { index, message: `${named(level)} cannot hang under ${named(above)}` };
+    }
+  }
+  return null;
+}
+
+function checkOrgPath(path: OrgPathNodeType[], ctx: z.RefinementCtx): void {
+  const issue = orgPathLevelIssue(path);
+  if (issue !== null) ctx.addIssue({ code: "custom", path: [issue.index, "level"], message: issue.message });
+}
+
+/**
+ * **A stored organization path, and the one node every schema holding one uses**: a
+ * customer's or a supplier's, root first, the named node last, 1 to 3 entries whose
+ * levels {@link orgPathLevelIssue} accepts.
+ *
+ * ⚠️ It is not a column and carries no label: each key that holds it adds its own
+ * `.meta({ column, label })`, or a purchase would head its column "Supplier Organization".
+ */
+export const OrgPath: z.ZodType<OrgPathNodeType[]> = z.array(OrgPathNode)
+  .min(1)
+  .max(ORG_LEVELS.length)
+  .superRefine(checkOrgPath);
+
+/** {@link OrgPath} for an INPUT: a key an entry does not know is stripped, not refused. */
+const OrgPathInput: z.ZodType<OrgPathNodeType[]> = z.array(z.object(orgPathNodeShape))
+  .min(1)
+  .max(ORG_LEVELS.length)
+  .superRefine(checkOrgPath);
 
 // ── Document organization snapshot ──────────────────────────────────
 
@@ -3190,8 +3267,7 @@ export const OrgPathNode: z.ZodType<OrgPathNodeType> = z.strictObject({
  * **Who a document is with, under the one key `counterparty` on all eight sided
  * documents** (one-document-model ruling 50): a customer organization on the
  * receivable side, a supplier on the payable one. Both state `uid` and `path`,
- * so one reader labels either (`composeOrgName(doc.counterparty.path)`); a
- * supplier is a chain of one.
+ * so one reader labels either (`composeOrgName(doc.counterparty.path)`).
  *
  * - order, invoice, credit note — {@link DocumentOrganizationSnapshot}, which adds
  *   the customer's Xero contact, tax axes and billing address;
@@ -3209,7 +3285,7 @@ export interface DocumentOrganizationSnapshotType extends CounterpartySnapshotTy
   uid: string | null;
   /**
    * The customer's position in the organization tree AT THE MOMENT THIS
-   * DOCUMENT WAS WRITTEN — the same `{uid, name, derived}[]` the organization
+   * DOCUMENT WAS WRITTEN — the same `{uid, name, level}[]` the organization
    * document carries.
    *
    * 🔴 **Stored rather than looked up live, and the COST ASYMMETRY is why —
@@ -3396,10 +3472,7 @@ function checkDocumentOrganizationSnapshot(
  * META — deleting a `pii: "mask"` field silently stops masking that path, which
  * is how a real organization name leaked raw during population B.
  */
-export const OrderDerivedOrgPath: z.ZodType<OrgPathNodeType[]> = z.array(OrgPathNode)
-  .min(1)
-  .max(3)
-  .meta({ column: true, label: "Organization" });
+export const OrderDerivedOrgPath: z.ZodType<OrgPathNodeType[]> = OrgPath.meta({ column: true, label: "Organization" });
 
 /**
  * The two keys EVERY organization snapshot carries, each declared exactly once —
@@ -3531,29 +3604,39 @@ export const DocumentOrganizationSnapshot: z.ZodType<DocumentOrganizationSnapsho
   .superRefine(checkDocumentOrganizationSnapshot)
   .meta({ label: "Organization" });
 
-/** The supplier snapshot a payable document carries as its `counterparty`: its name when the document was written. */
+/**
+ * Who a payable document, movement, unit, card, out-of-service record or product cost
+ * rule was with, as named when it was written: `uid` and the path that ends at it. The
+ * payable half of {@link CounterpartySnapshotType}, without the customer's Xero contact,
+ * tax axes and billing address: a purchase has no use for them, and a bill reads the
+ * contact from the live record when it is pushed.
+ */
 export interface SupplierSnapshotType extends CounterpartySnapshotType {
   uid: string;
 }
 
-/**
- * Zod schema for {@link SupplierSnapshotType}. Its own `path` node, not
- * {@link OrderDerivedOrgPath}: that one is headed "Organization", and the key
- * holding this snapshot names the column.
- */
+const supplierSnapshotUid = {
+  // `xero: true`: a bill's push sends its supplier's contact, so a bill moved to
+  // another supplier is out of step with Xero. Only the bill's projection reads it.
+  // ⚠️ Tagged here and never on `OrgSnapshotCore.uid`, which every order and invoice
+  // shares: a tag there would change all of their Xero hashes.
+  uid: FirestoreId.meta({ xero: true }),
+};
+
+/** Zod schema for {@link SupplierSnapshotType}. The key that holds it names the column. */
 export const SupplierSnapshot: z.ZodType<SupplierSnapshotType> = z
-  .strictObject({
-    // `xero: true`: a bill's push sends its supplier's contact, so a bill moved to
-    // another supplier is out of step with Xero. Only the bill's projection reads it.
-    uid: FirestoreId.meta({ xero: true }),
-    path: z.array(OrgPathNode).length(1).meta({ column: true }),
-  })
+  .strictObject({ ...supplierSnapshotUid, path: OrgPath.meta({ column: true }) })
   .superRefine(checkDocumentOrganizationSnapshot)
   .meta({ label: "Supplier" });
 
-/** A supplier as a document's `counterparty` ({@link SupplierSnapshot}): a chain of one. */
+/** {@link SupplierSnapshot} for an INPUT: unknown keys are stripped, not refused. */
+export const SupplierSnapshotInput: z.ZodType<SupplierSnapshotType> = z
+  .object({ ...supplierSnapshotUid, path: OrgPathInput })
+  .superRefine(checkDocumentOrganizationSnapshot);
+
+/** A supplier record as a {@link SupplierSnapshot}: a path of one, at the top level. */
 export function buildSupplierSnapshot(supplier: { uid: string; name: string }): SupplierSnapshotType {
-  return { uid: supplier.uid, path: [{ uid: supplier.uid, name: supplier.name, derived: false }] };
+  return { uid: supplier.uid, path: [{ uid: supplier.uid, name: supplier.name, level: "organization" }] };
 }
 
 // `DEFAULT_TAX_PROFILE` was DELETED here (api-cloudrun#596 item 3). It was the

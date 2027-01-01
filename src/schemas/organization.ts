@@ -20,7 +20,8 @@ import {
   NamePartsFields,
   NamePartsFieldsInput,
   type NamePartsInput,
-  OrgPathNode,
+  type OrgLevel,
+  OrgPath,
   type OrgPathNodeType,
   Phone,
   PhoneListInput,
@@ -49,45 +50,28 @@ export const OrganizationContact: z.ZodType<OrganizationContactType> = z.strictO
 });
 
 /**
- * The three levels of the organization tree, root first.
- *
- * ⚠️ **`as const` on a tuple is the core#43 construct** — its declaration is not
- * syntactically derivable, so `deno task check:declarations` needs the type
- * written out or JSR publishes a wrong `.d.ts`. Hence the explicit annotation
- * rather than a bare `as const`.
- *
- * ⚠️ **There is no stored `level` field, and there must not be.** The level is
- * `ORG_LEVELS[path.length - 1]` — read off `path`, so the entire class of
- * "`level` says department but the node sits at depth 2" is unrepresentable
- * rather than policed. Same for root, parent and the composed display name.
- */
-export const ORG_LEVELS: readonly ["organization", "project", "department"] = [
-  "organization",
-  "project",
-  "department",
-] as const;
-
-/** One level of the organization tree. */
-export type OrgLevel = typeof ORG_LEVELS[number];
-
-/**
  * Full organization document schema (Firestore document shape).
  */
 export interface Organization {
   uid: string;
   /**
-   * Self-inclusive ancestor chain, root first: `[org, project, department]`.
+   * Self-inclusive ancestor chain, root first, each entry stating its level:
+   * an organization, then a project, a department, or a project and a department.
    * `path.at(-1).uid === uid`.
    *
-   * **THE structural fact.** Level, root, parent and the composed display name
-   * are all READ OFF IT (`orgLevel` / `orgRootUid` / `orgParentUid` /
-   * `composeOrgName` in `@cfs/core/utils/organizations`), so none of them can
-   * drift from it — there is no `level`, `uid_parent` or `uid_root` to disagree.
+   * **THE structural fact.** Root, parent and the composed display name are all
+   * READ OFF IT (`orgRootUid` / `orgParentUid` / `composeOrgName` in
+   * `@cfs/core/utils/organizations`), and so is this node's own level
+   * (`orgLevel`: its last entry's). There is no `level`, `uid_parent` or
+   * `uid_root` on the document to disagree.
+   *
+   * ⚠️ **Never read a level from `path.length`.** A department may hang directly
+   * under an organization, so an entry's position does not say what it is.
    *
    * Same name, same shape and same recurrence as `order.items[].path`
    * (`core/src/utils/order-lines.ts` documents self-inclusive):
    *
-   *     path = [...parent.path, { uid, name, derived }]
+   *     path = [...parent.path, { uid, name, level }]
    *
    * ⚠️ **`path`, not `uid_path` or `uid_tree`.** `core/CLAUDE.md` § *UID
    * property naming* reserves `uid_{descriptor}` for a SCALAR reference to one
@@ -142,19 +126,8 @@ export interface Organization {
    */
   name_key: string;
   /**
-   * Provenance for an AUTO-MINTED node, so a later realignment can find the
-   * population when someone names the real production. `null` on an
-   * operator-named node.
-   *
-   * ⚠️ Distinct from `path[i].derived`, which is the ANCESTORS' state
-   * denormalized so a leaf renders its own label with no fan-out. Two facts, not
-   * two spellings — and they overlap in exactly one place, which the tree
-   * validator pins: `derived_from === null ⟺ path.at(-1).derived === false`.
-   */
-  derived_from: { source_uid: string; reason: "minted-root" | "minted-project" | "minted-department" } | null;
-  /**
    * The `department-types` catalog entry this DEPARTMENT node is named from —
-   * `null` on an organization or project node, and on a *derived* department.
+   * set on every department, `null` on an organization or a project.
    *
    * 🔴 **Stored as a REF, not just a matching name.** Storing only the name
    * means a catalog rename cannot find its population — the same *"pair on what
@@ -267,16 +240,8 @@ export interface Organization {
    * also carries the denormalized copies on `DocumentOrganizationSnapshot`,
    * `Booking.organization` and `OutOfService.organization`.
    *
-   * 🔴 **Nullable because a non-leaf node has no CRMS counterpart, which is a
-   * real answer rather than "unknown".** `createOrganization` POSTs a live CRMS
-   * member to obtain this, and a minted root or project must not create one.
-   * ⭐ That is also consistent with reading it as an account number: only a real
-   * account has one, and a minted ancestor is not an account.
-   *
-   * ⚠️ **`null` here is only meaningful because the minting writer stamps an
-   * explicit `null`.** `orders.crms_id` reads identically and is REQUIRED,
-   * because `createOrder` writes an explicit `null` — *same census, opposite
-   * verdicts, and only the writer distinguishes them* (`core/CLAUDE.md`).
+   * ⚠️ **Nullable for the roots and projects the tree's migration made**, which were
+   * never numbered. `createOrganization` numbers every node it writes.
    */
   crms_id: number | null;
   xero_id: string | null;
@@ -329,7 +294,6 @@ export interface Organization {
    * Optional through api-cloudrun#409 Phase 1.
    */
   tax_exempt?: boolean;
-  description?: string;
   emails: string[];
   phones: string[];
   billing_address: AddressType | null;
@@ -367,10 +331,10 @@ export interface Organization {
 }
 
 /**
- * The ELEVEN invariants that read **ONE document and nothing else** — 1, 2, 3,
- * 4, the one-document half of 8, and 10–15 (13 is the merge link's
- * self-reference check, api-cloudrun#978; 14 the `query_by_roles` mirror; 15
- * an individual is a root).
+ * The invariants that read **ONE document and nothing else**: 1, 4, the one-document
+ * half of 8, and 11 to 16 (13 is the merge link's self-reference check,
+ * api-cloudrun#978; 14 the `query_by_roles` mirror; 15 an individual is an
+ * organization; 16 the name key). The levels themselves are {@link OrgPath}'s rule.
  *
  * 🔴 **Their independence is the whole point.** The rest of the tree guard is a
  * fixed-point check — *"`path` equals what the recompute produces"* — which is
@@ -385,14 +349,9 @@ export interface Organization {
  * `assertValidPatch` read `doc.uid` and compare it to `ref.id`; nothing checks
  * `path.at(-1).uid`. So `path` carries a SECOND copy of the document's own id
  * that only this refinement defends.
- *
- * ⚠️ Every arm is guarded on `path` being present, because `path` is
- * `.optional()` through the expand third of the rollout. That guard comes out
- * with the optionality.
  */
 function checkOrganizationNode(doc: Organization, ctx: z.RefinementCtx): void {
-  // 14. `query_by_roles` is exactly the roles named on the contact rows. Read
-  //     before the `path` guard, since it does not read `path`.
+  // 14. `query_by_roles` is exactly the roles named on the contact rows.
   const named = [...new Set(doc.contacts.flatMap((c) => c.roles))].sort();
   const mirrored = [...doc.query_by_roles].sort();
   if (named.length !== mirrored.length || named.some((role, i) => role !== mirrored[i])) {
@@ -402,17 +361,8 @@ function checkOrganizationNode(doc: Organization, ctx: z.RefinementCtx): void {
       message: `query_by_roles must be exactly the roles on contacts[].roles (${named.join(", ") || "none"})`,
     });
   }
-  // 15. an individual is a ROOT: a person ordering for themselves has no parent.
-  if (doc.individual && doc.path.length !== 1) {
-    ctx.addIssue({
-      code: "custom",
-      path: ["individual"],
-      message: `only a root may be an individual — this node is depth ${doc.path.length}`,
-    });
-  }
   // 13. the merge link never points at itself (api-cloudrun#978). A node cannot
-  //     be its own head, and it cannot have been merged into itself. These run
-  //     before the `path` guard below because neither reads `path`.
+  //     be its own head, and it cannot have been merged into itself.
   if (doc.merged_to !== undefined && doc.merged_to === doc.uid) {
     ctx.addIssue({
       code: "custom",
@@ -429,92 +379,50 @@ function checkOrganizationNode(doc: Organization, ctx: z.RefinementCtx): void {
   }
 
   const path = doc.path;
-  if (path === undefined) return;
+  const own = path.at(-1);
+  // `.min(1)` already refused an empty path, and it does not stop this refinement.
+  if (own === undefined) return;
+
+  // 15. an individual is an ORGANIZATION: a person ordering for themselves has no parent.
+  if (doc.individual && own.level !== "organization") {
+    ctx.addIssue({
+      code: "custom",
+      path: ["individual"],
+      message: `only an organization may be an individual — this node is a ${own.level}`,
+    });
+  }
 
   // 1. self-inclusive: the last node IS this document.
-  if (path.length > 0 && path[path.length - 1].uid !== doc.uid) {
+  if (own.uid !== doc.uid) {
     ctx.addIssue({
       code: "custom",
       path: ["path", path.length - 1, "uid"],
-      message: `path is self-inclusive: path.at(-1).uid must equal uid (${doc.uid}), got ${path[path.length - 1].uid}`,
+      message: `path is self-inclusive: path.at(-1).uid must equal uid (${doc.uid}), got ${own.uid}`,
     });
-  }
-
-  // 2. a root is always operator-named, so `composeOrgName` can never return "".
-  if (path.length > 0 && path[0].derived) {
-    ctx.addIssue({
-      code: "custom",
-      path: ["path", 0, "derived"],
-      message: "the root node is always operator-named — path[0].derived must be false, or a composed name could be empty",
-    });
-  }
-
-  // 3. `derived_from` and the leaf's own `derived` are two facts, and this is
-  //    the one place they overlap.
-  if (doc.derived_from !== undefined && path.length > 0) {
-    const leafDerived = path[path.length - 1].derived;
-    if ((doc.derived_from === null) !== (leafDerived === false)) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["derived_from"],
-        message: `derived_from === null must agree with path.at(-1).derived === false (derived_from is ${doc.derived_from === null ? "null" : "set"}, leaf derived is ${leafDerived})`,
-      });
-    }
   }
 
   // 4. the Firestore-only flat mirror is exactly the uids of `path`.
-  if (doc.query_by_path !== undefined) {
-    const expected = path.map((n) => n.uid);
-    const actual = doc.query_by_path;
-    if (actual.length !== expected.length || expected.some((uid, i) => actual[i] !== uid)) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["query_by_path"],
-        message: `query_by_path must equal path.map(n => n.uid) — expected [${expected.join(", ")}], got [${actual.join(", ")}]`,
-      });
-    }
+  const expected = path.map((n) => n.uid);
+  const actual = doc.query_by_path;
+  if (actual.length !== expected.length || expected.some((uid, i) => actual[i] !== uid)) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["query_by_path"],
+      message: `query_by_path must equal path.map(n => n.uid) — expected [${expected.join(", ")}], got [${actual.join(", ")}]`,
+    });
   }
 
   // 16. `name_key` is the fold of this node's own name.
-  if (path.length > 0) checkNameKey({ name: path[path.length - 1].name, name_key: doc.name_key }, ctx);
+  checkNameKey({ name: own.name, name_key: doc.name_key }, ctx);
 
-  // 8 (the half that is a one-document check). A typed department names a
-  //   catalog entry; nothing else may.
-  if (doc.uid_department_type !== undefined && path.length > 0) {
-    const isTypedDepartment = path.length === ORG_LEVELS.length && !path[path.length - 1].derived;
-    if ((doc.uid_department_type !== null) !== isTypedDepartment) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["uid_department_type"],
-        message: `uid_department_type is set on exactly the TYPED departments (path.length === ${ORG_LEVELS.length} and not derived) — this node is depth ${path.length}${path.length > 0 && path[path.length - 1].derived ? " and derived" : ""}`,
-      });
-    }
-  }
-
-  // 10. a derived placeholder states no billing address.
-  //
-  //     🔴 **The one-document half of api-cloudrun#777's rule** — organization
-  //     states, project overrides, department inherits. A `(default)` node is
-  //     CFS-native structure that no operator created, so an address on it is an
-  //     answer nobody chose, and the resolver that rule calls for is meant to
-  //     walk straight past it to the root.
-  //
-  //     ⚠️ **`createOrganization` already writes `billing_address: null` on every
-  //     node it mints, and that is NOT the same statement.** The mint is not the
-  //     only writer: `updateOrganization` accepts a `billing_address` for any
-  //     uid, and manager's `OrganizationDetail` renders its Billing section with
-  //     no level and no `derived` gate — only `OrgTree`'s list filter keeps an
-  //     operator off a placeholder, which makes it authorable by URL. A writer
-  //     that happens not to do the wrong thing is not an invariant.
-  //
-  //     ⚠️ Numbered 10 because 9 is the corpus-only shared-`xero_id` arm in
-  //     `api-cloudrun/scripts/audit-organization-tree.ts` — a different
-  //     namespace, but the same table in the `organization-tree` skill.
-  if (doc.billing_address != null && path.length > 0 && path[path.length - 1].derived) {
+  // 8 (the half that is a one-document check). A department names a catalog
+  //   entry; nothing else may.
+  const isDepartment = own.level === "department";
+  if ((doc.uid_department_type !== null) !== isDepartment) {
     ctx.addIssue({
       code: "custom",
-      path: ["billing_address"],
-      message: "a derived placeholder states no business fact — billing_address must be null when path.at(-1).derived is true",
+      path: ["uid_department_type"],
+      message: `uid_department_type is set on exactly the departments — this node is ${own.level === "organization" ? "an" : "a"} ${own.level}`,
     });
   }
 
@@ -524,7 +432,7 @@ function checkOrganizationNode(doc: Organization, ctx: z.RefinementCtx): void {
   //     half with a measured corpus behind it.** Organization states, project
   //     overrides, department inherits: `null` means *"not set — ask my
   //     parent"*, and `resolveBillingAddress` walks the chain rather than
-  //     copying anything down. A stored address on a depth-3 node is not an
+  //     copying anything down. A stored address on a department is not an
   //     override, it is a COPY that outranks the thing it copied — and a copy
   //     and an override are byte-identical once written, which is the whole
   //     reason the rule is stated as an absence.
@@ -536,37 +444,24 @@ function checkOrganizationNode(doc: Organization, ctx: z.RefinementCtx): void {
   //     billing facts"*, which takes the OPPOSITE decision; the operator's
   //     account is what settled it: *"in the past i've made the change for one
   //     dept and failed to make it for the others."*
-  //
-  //     ⚠️ **This is the CONTRACT half, and it lands AFTER the corpus half and
-  //     after manager stops offering the editor.** The workspace's mandated
-  //     sequence is optional → stop the writer → empty storage → refine; this
-  //     campaign emptied storage first, deliberately, because the clears were
-  //     what made the resolver observable. That left the window open until here.
-  //
-  //     ⚠️ Subsumes invariant 10 for a MINTED department (derived and depth 3)
-  //     and is independent of it at depth 2, where a `(default)` project lives.
-  //     Numbered in the schema's namespace, not the detector's — the corpus-only
-  //     arms in `api-cloudrun/scripts/audit-organization-tree.ts` count 0, 9 and
-  //     their own 10 separately. Same table in the `organization-tree` skill.
-  if (doc.billing_address != null && path.length === ORG_LEVELS.length) {
+  if (doc.billing_address != null && isDepartment) {
     ctx.addIssue({
       code: "custom",
       path: ["billing_address"],
       message:
-        "a department inherits its billing address and never states one — billing_address must be null at depth " +
-        `${ORG_LEVELS.length} (${ORG_LEVELS[ORG_LEVELS.length - 1]}); state it on the project or organization above`,
+        "a department inherits its billing address and never states one — billing_address must be null; " +
+        "state it on the project or organization above",
     });
   }
 
-  // 12. a DEPARTMENT or a derived placeholder states neither tax axis.
+  // 12. a DEPARTMENT states neither tax axis.
   //
   //     🔴 **The one-document half of the tax-axes inheritance rule** —
   //     `resolveTaxAxes` walks the chain: the nearest `jurisdiction_claim`
   //     answers, and `tax_exempt` is true if ANY node is. So a claim on a
   //     department would be a COPY outranking its project's, and an exemption on
   //     one would exempt a single department of a customer the tree says is not
-  //     exempt — neither is a fact about a department. A placeholder is
-  //     structure nobody authored, exactly as invariant 10 says of an address.
+  //     exempt — neither is a fact about a department.
   //
   //     ⚠️ **Only `tax_exempt === true` is refused, not `false`.** `false` asserts
   //     nothing under a sticky rule — it cannot un-exempt anything — and every
@@ -574,21 +469,19 @@ function checkOrganizationNode(doc: Organization, ctx: z.RefinementCtx): void {
   //     into a rollback of the whole corpus. Measured prod 2026-09-12: all 38
   //     typed departments hold `null`/`false`, and every `tax_exempt: true` (11)
   //     and every claim (5) sits on a root.
-  const leafDerived = path.length > 0 && path[path.length - 1].derived;
-  if (path.length === ORG_LEVELS.length || leafDerived) {
-    const where = leafDerived ? "a derived placeholder" : `a ${ORG_LEVELS[ORG_LEVELS.length - 1]}`;
+  if (isDepartment) {
     if (doc.jurisdiction_claim != null) {
       ctx.addIssue({
         code: "custom",
         path: ["jurisdiction_claim"],
-        message: `${where} inherits its jurisdiction claim and never states one — jurisdiction_claim must be null; state it on the project or organization above`,
+        message: `a department inherits its jurisdiction claim and never states one — jurisdiction_claim must be null; state it on the project or organization above`,
       });
     }
     if (doc.tax_exempt === true) {
       ctx.addIssue({
         code: "custom",
         path: ["tax_exempt"],
-        message: `${where} inherits its tax exemption and never states one — tax_exempt must not be true; state it on the project or organization above`,
+        message: `a department inherits its tax exemption and never states one — tax_exempt must not be true; state it on the project or organization above`,
       });
     }
   }
@@ -602,15 +495,11 @@ export const OrganizationSchema: z.ZodType<Organization> = z.strictObject({
   // in `displayDefaults.columns` yet: the scalar `name` is still the sort field
   // and the first column, and T10 forbids a rollup shadowing a declared column,
   // so the swap lands in the same commit as the `name` removal.
-  path: z.array(OrgPathNode).min(1).max(3).meta({ column: true, label: "Tree" }),
+  path: OrgPath.meta({ column: true, label: "Tree" }),
   query_by_path: z.array(z.string()),
   // Masked because the name it folds is. The PII ratchet matches the segment
   // `name` exactly, so it would not notice this one untagged.
   name_key: NameKey.meta({ pii: "mask" }),
-  derived_from: z.strictObject({
-    source_uid: FirestoreId,
-    reason: z.enum(["minted-root", "minted-project", "minted-department"]),
-  }).nullable(),
   uid_department_type: FirestoreId.nullable(),
   activity_at: FirestoreTimestamp.meta({ column: true, label: "Last Active" }),
   merged_from: z.array(FirestoreId).optional(),
@@ -630,7 +519,6 @@ export const OrganizationSchema: z.ZodType<Organization> = z.strictObject({
     label: "Jurisdiction Claim",
   }),
   tax_exempt: z.boolean().optional().meta({ column: true, label: "Tax Exempt" }),
-  description: z.string().optional().meta({ column: true, label: "Description" }),
   emails: z.array(Email).meta({ column: true, label: "Emails" }),
   phones: z.array(Phone).meta({ column: true, label: "Phones" }),
   billing_address: Address.meta({ label: "Billing" }),
@@ -770,7 +658,6 @@ export interface UpdateOrganizationInputType {
   tax_exempt?: boolean;
   /** See {@link Organization.individual}; absent keeps the stored value. */
   individual?: boolean;
-  description?: string;
   billing_address?: AddressType | null;
   contacts?: OrganizationContactType[];
   newContacts?: NewContactInputType[] | null;
@@ -789,7 +676,6 @@ export const UpdateOrganizationInput: z.ZodType<UpdateOrganizationInputType> = z
   jurisdiction_claim: JurisdictionEnum.nullable().optional(),
   tax_exempt: z.boolean().optional(),
   individual: z.boolean().optional(),
-  description: z.string().optional(),
   billing_address: Address.optional(),
   contacts: z.array(OrganizationContact).optional(),
   newContacts: z.array(NewContactInput).nullable().optional(),
@@ -820,14 +706,25 @@ export interface OrganizationMergePreviewNode {
   name: string;
 }
 
+/** A role someone would newly hold at the survivor, because their row on the loser had it. */
+export interface OrganizationMergeRoleGain {
+  /** Who gains it: the contact, by the name on the loser's row. */
+  contact: { uid: string; name: string };
+  /** The role's id. */
+  role: string;
+  /** Where they would hold it: this merge's survivor. It covers documents addressed to that node. */
+  node: OrganizationMergePreviewNode;
+}
+
 /**
  * What a merge WOULD do, read-only — `GET /organizations/{uid}/merge-preview`.
  * Recursive: each child pair that would merge has its own preview.
  */
 export interface OrganizationMergePreview {
   loser: OrganizationMergePreviewNode;
-  /** `null` when the merge would first make the `(default)` project it lands in. */
-  survivor: OrganizationMergePreviewNode | null;
+  /** Where the loser goes: a node at its own level, or the organization above a project removed with no survivor. */
+  survivor: OrganizationMergePreviewNode;
+  /** The LOSER's level. */
   level: OrgLevel;
   /** `tombstone`: the loser's money stays with it, under its own Xero contact. */
   mode: "move" | "tombstone";
@@ -839,6 +736,12 @@ export interface OrganizationMergePreview {
   stays: { orders: number; invoices: number; "credit-notes": number; settlements: number };
   /** Orders whose Xero quote would be pushed again. */
   quote_repushes: number;
+  /**
+   * Who would gain which role, and where: one entry per contact and role on the loser
+   * that the survivor does not already give them. Empty when nobody gains one. A child
+   * pair's own gains are in its preview, under {@link merged_children}.
+   */
+  roles_gained: OrganizationMergeRoleGain[];
   merged_children: OrganizationMergePreview[];
   moved_children: OrganizationMergePreviewNode[];
   /** What would become of the loser's Xero contact. */

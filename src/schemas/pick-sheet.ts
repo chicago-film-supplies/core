@@ -57,7 +57,7 @@
 import { z } from "zod";
 import { AnyUid, FirestoreId, ItemUid } from "./_uid.ts";
 import {
-  OrgPathNode,
+  OrgPath,
   type OrgPathNodeType,
 } from "./common.ts";
 import { chicagoInstant } from "./_datetime.ts";
@@ -666,7 +666,7 @@ export const PickSheetOrderSchema: z.ZodType<PickSheetOrder> = z.strictObject({
     // PII rides in by COMPOSITION — `OrgPathNode.name` is already `pii: "mask"`.
     // ⭐ And it now masks at FULL DEPTH: each node carries its own `uid`, so a
     // 3-level chain draws three fakes where the composed name drew one.
-    organization_path: z.array(OrgPathNode).min(1).max(3).nullable(),
+    organization_path: OrgPath.nullable(),
   }),
   destinations: z.array(PickSheetDestinationSchema).default([]),
 });
@@ -777,7 +777,7 @@ export const PickSheetSchema: z.ZodType<PickSheet> = z.strictObject({
   quantity: z.int(),
   organizations: z.array(z.strictObject({
     uid: FirestoreId.nullable(),
-    organization_path: z.array(OrgPathNode).min(1).max(3).nullable(),
+    organization_path: OrgPath.nullable(),
   })).default([]),
   missing_order_uids: z.array(FirestoreId).default([]),
   next_cursor: z.string().nullable(),

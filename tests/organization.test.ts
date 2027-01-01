@@ -4,7 +4,7 @@ import {
   OrganizationSchema,
   UpdateOrganizationInput,
 } from "../src/schemas/organization.ts";
-import { foldName } from "../src/schemas/mod.ts";
+import { foldName, OrgPath, OrgPathNode } from "../src/schemas/mod.ts";
 import { mockTimestamp } from "./helpers/timestamp.ts";
 
 const ts = { created_at: mockTimestamp, updated_at: mockTimestamp };
@@ -44,9 +44,8 @@ const organizationFields = (overrides: Record<string, unknown>): Record<string, 
   // removed and `path` made required (api-cloudrun#709), so this is what a
   // minimal valid organization now IS — a fixture carrying the old shape would
   // fail every arm below for the wrong reason.
-  path: [{ uid: "testorg1000000000000", name: "Acme", derived: false }],
+  path: [{ uid: "testorg1000000000000", name: "Acme", level: "organization" }],
   query_by_path: ["testorg1000000000000"],
-  derived_from: null,
   uid_department_type: null,
   crms_id: 1,
   xero_id: null,
@@ -68,7 +67,7 @@ const organizationFields = (overrides: Record<string, unknown>): Record<string, 
 Deno.test("OrganizationSchema validates a complete document", () => {
   const doc = validOrganization({
     // The name is the path node's, not a scalar override.
-    path: [{ uid: "testorg1000000000000", name: "Acme Corp", derived: false }],
+    path: [{ uid: "testorg1000000000000", name: "Acme Corp", level: "organization" }],
     crms_id: 100,
     xero_id: "00000000-0000-4000-8000-000000000001",
     emails: ["info@acme.com"],
@@ -161,7 +160,7 @@ Deno.test("UpdateOrganizationInput accepts partial update", () => {
   assertEquals(UpdateOrganizationInput.safeParse(input).success, true);
 });
 
-// ─── The tree: the four invariants that read ONE document ───────────────────
+// ─── The tree: the invariants that read ONE document ───────────────────
 //
 // 🔴 **Asserted DIRECTLY, and that is the point.** The rest of the tree guard is
 // a fixed-point check — "`path` equals what the recompute produces" — which is
@@ -177,30 +176,37 @@ const PROJECT_ID = "bbbbbbbbbbbbbbbbbbbb";
 const TYPE_ID = "dddddddddddddddddddd";
 const SELF_ID = "testorg1000000000000";
 
-const treeRoot = { uid: ROOT_ID, name: "Netflix Productions, LLC", derived: false };
-const treeProject = { uid: PROJECT_ID, name: "Saturn Return", derived: false };
-const treeSelf = { uid: SELF_ID, name: "Locations", derived: false };
+const treeRoot = { uid: ROOT_ID, name: "Netflix Productions, LLC", level: "organization" };
+const treeProject = { uid: PROJECT_ID, name: "Saturn Return", level: "project" };
+const treeSelf = { uid: SELF_ID, name: "Locations", level: "department" };
 
 /** A valid DEPARTMENT node, so each negative below differs from it by one field. */
 const validTreeOrganization = (overrides: Record<string, unknown> = {}) =>
   validOrganization({
     path: [treeRoot, treeProject, treeSelf],
     query_by_path: [ROOT_ID, PROJECT_ID, SELF_ID],
-    derived_from: null,
-    uid_department_type: TYPE_ID,
+      uid_department_type: TYPE_ID,
     ...overrides,
   });
 
-// The two levels that MAY state a billing address, so invariants 10 and 11 have
-// controls at the levels they must not reach. ⚠️ Each leaf carries SELF_ID
+// The two levels that MAY state a billing address, so invariant 11 has controls at the
+// levels it must not reach. ⚠️ Each leaf carries SELF_ID
 // rather than its own constant — `path` is self-inclusive (invariant 1), so a
 // borrowed leaf uid fails on 1 and the control would pass for the wrong reason.
 const namedProject = (overrides: Record<string, unknown> = {}) =>
   validOrganization({
     path: [treeRoot, { ...treeProject, uid: SELF_ID }],
     query_by_path: [ROOT_ID, SELF_ID],
-    derived_from: null,
-    uid_department_type: null,
+      uid_department_type: null,
+    ...overrides,
+  });
+
+/** A department directly under its organization, at the position a project also has. */
+const directDepartment = (overrides: Record<string, unknown> = {}) =>
+  validOrganization({
+    path: [treeRoot, treeSelf],
+    query_by_path: [ROOT_ID, SELF_ID],
+    uid_department_type: TYPE_ID,
     ...overrides,
   });
 
@@ -208,8 +214,7 @@ const namedRoot = (overrides: Record<string, unknown> = {}) =>
   validOrganization({
     path: [{ ...treeRoot, uid: SELF_ID }],
     query_by_path: [SELF_ID],
-    derived_from: null,
-    uid_department_type: null,
+      uid_department_type: null,
     ...overrides,
   });
 
@@ -224,72 +229,6 @@ Deno.test("tree invariant 1 — path is SELF-INCLUSIVE, and nothing else defends
   // of the document's own id that only this refinement guards.
   const doc = validTreeOrganization({ path: [treeRoot, treeProject, { ...treeSelf, uid: PROJECT_ID }] });
   assertEquals(OrganizationSchema.safeParse(doc).success, false);
-});
-
-Deno.test("tree invariant 2 — a root is always operator-named, so a composed name can never be empty", () => {
-  const doc = validTreeOrganization({ path: [{ ...treeRoot, derived: true }, treeProject, treeSelf] });
-  assertEquals(OrganizationSchema.safeParse(doc).success, false);
-});
-
-Deno.test("tree invariant 3 — derived_from and the leaf's own `derived` are ONE fact in two places", () => {
-  // A derived leaf with no provenance…
-  assertEquals(
-    OrganizationSchema.safeParse(validTreeOrganization({
-      path: [treeRoot, treeProject, { ...treeSelf, name: "(default)", derived: true }],
-      uid_department_type: null,
-    })).success,
-    false,
-  );
-  // …and provenance on an operator-named leaf.
-  assertEquals(
-    OrganizationSchema.safeParse(validTreeOrganization({
-      derived_from: { source_uid: ROOT_ID, reason: "minted-department" },
-    })).success,
-    false,
-  );
-});
-
-Deno.test("tree invariant 10 — a DERIVED placeholder states no billing address", () => {
-  // api-cloudrun#777: organization states, project overrides, department
-  // inherits. A `(default)` node is CFS-native structure nobody authored, so an
-  // address on it is an answer no operator chose.
-  const derivedProject = { uid: SELF_ID, name: "(default)", derived: true };
-  const placeholder = (overrides: Record<string, unknown> = {}) =>
-    validOrganization({
-      path: [treeRoot, derivedProject],
-      query_by_path: [ROOT_ID, SELF_ID],
-      derived_from: { source_uid: ROOT_ID, reason: "minted-project" },
-      uid_department_type: null,
-      ...overrides,
-    });
-
-  // The positive: this is exactly what `createOrganization` mints today, and it
-  // must keep parsing — a guard that also rejects the live writer is a rollback.
-  assertEquals(
-    OrganizationSchema.safeParse(placeholder()).success,
-    true,
-    JSON.stringify(OrganizationSchema.safeParse(placeholder()).error?.issues),
-  );
-
-  // The negative, which is what `updateOrganization` would otherwise accept.
-  assertEquals(
-    OrganizationSchema.safeParse(placeholder({
-      billing_address: statedAddress("5808 W Sunset Blvd, Los Angeles, CA, 90028, United States"),
-    })).success,
-    false,
-  );
-
-  // ⚠️ The control that stops this over-reaching, and it MOVED with invariant 11
-  // (api-cloudrun#799 Tier 3b). It used to be a DEPARTMENT — `validTreeOrganization`
-  // — which is now refused at depth 3 regardless of `derived`. A PROJECT is the
-  // right control: it is the level that may still override, so this is the case
-  // that proves 10 and 11 together have not swallowed the rule they enforce.
-  assertEquals(
-    OrganizationSchema.safeParse(namedProject({
-      billing_address: statedAddress("2558 W 16th St, Chicago, IL, 60608, United States"),
-    })).success,
-    true,
-  );
 });
 
 /**
@@ -335,8 +274,7 @@ function assertBillingIssue(doc: Record<string, unknown>) {
 Deno.test("tree invariant 11 — a DEPARTMENT inherits its billing address, it never states one", () => {
   // 🔴 The CONTRACT half of api-cloudrun#777, landing after the corpus half
   // (29 prod departments cleared 2026-09-04) and after manager stopped offering
-  // the editor. Until it existed the corpus was clean and nothing kept it clean:
-  // the manager gate read `derived`, and depth is not in `derived`.
+  // the editor. Until it existed the corpus was clean and nothing kept it clean.
   const stated = statedAddress("5808 W Sunset Blvd, Los Angeles, CA, 90028, United States");
 
   // The positive: a department stating nothing is what all 29 prod departments
@@ -355,18 +293,8 @@ Deno.test("tree invariant 11 — a DEPARTMENT inherits its billing address, it n
   // one edit away from failing on invariant 1 instead and passing for it.
   assertBillingIssue(validTreeOrganization({ billing_address: stated }));
 
-  // ⚠️ **Depth, NOT the department type.** A derived department carries no
-  // `uid_department_type` (invariant 8), so an arm keyed on the catalog
-  // reference would let a minted one hold an address — the exact gap that made
-  // `derived` alone the wrong gate in the manager.
-  assertBillingIssue(
-    validOrganization({
-      path: [treeRoot, treeProject, { ...treeSelf, name: "(default)", derived: true }],
-      query_by_path: [ROOT_ID, PROJECT_ID, SELF_ID],
-      derived_from: { source_uid: ROOT_ID, reason: "minted-department" },
-      uid_department_type: null,
-      billing_address: stated,
-    }));
+  // The LEVEL, not the position: this one sits where a project does, and a project may state.
+  assertBillingIssue(directDepartment({ billing_address: stated }));
 
   // ⚠️ And the ROOT keeps its own — the level that always states one. An arm
   // that fired here would take every customer's bill-to block with it.
@@ -402,36 +330,15 @@ Deno.test("tree invariant 12 — a DEPARTMENT states neither tax axis; it inheri
   assertIssueAt(validTreeOrganization({ jurisdiction_claim: "frankfort" }), "jurisdiction_claim");
   assertIssueAt(validTreeOrganization({ tax_exempt: true }), "tax_exempt");
 
-  // Depth, not the catalog reference — a MINTED department carries no type.
-  assertIssueAt(
-    validOrganization({
-      path: [treeRoot, treeProject, { ...treeSelf, name: "(default)", derived: true }],
-      query_by_path: [ROOT_ID, PROJECT_ID, SELF_ID],
-      derived_from: { source_uid: ROOT_ID, reason: "minted-department" },
-      uid_department_type: null,
-      tax_exempt: true,
-    }),
-    "tax_exempt",
-  );
+  // The level, not the position.
+  assertParses(directDepartment({ jurisdiction_claim: null, tax_exempt: false }));
+  assertIssueAt(directDepartment({ jurisdiction_claim: "frankfort" }), "jurisdiction_claim");
+  assertIssueAt(directDepartment({ tax_exempt: true }), "tax_exempt");
 
   // ⚠️ The controls: a root states both, and a named project may override the
   // claim and add an exemption. An arm reaching either takes every customer's tax.
   assertParses(namedRoot({ jurisdiction_claim: "frankfort", tax_exempt: true }));
   assertParses(namedProject({ jurisdiction_claim: "rantoul", tax_exempt: true }));
-});
-
-Deno.test("tree invariant 12 — a derived (default) PROJECT states neither tax axis", () => {
-  const placeholder = (overrides: Record<string, unknown> = {}) =>
-    validOrganization({
-      path: [treeRoot, { uid: SELF_ID, name: "(default)", derived: true }],
-      query_by_path: [ROOT_ID, SELF_ID],
-      derived_from: { source_uid: ROOT_ID, reason: "minted-project" },
-      uid_department_type: null,
-      ...overrides,
-    });
-  assertParses(placeholder({ jurisdiction_claim: null, tax_exempt: false }));
-  assertIssueAt(placeholder({ jurisdiction_claim: "frankfort" }), "jurisdiction_claim");
-  assertIssueAt(placeholder({ tax_exempt: true }), "tax_exempt");
 });
 
 Deno.test("tree invariant 4 — query_by_path IS path.map(n => n.uid), order included", () => {
@@ -447,43 +354,93 @@ Deno.test("tree invariant 4 — query_by_path IS path.map(n => n.uid), order inc
   );
 });
 
-Deno.test("tree — uid_department_type is set on exactly the TYPED departments", () => {
-  assertEquals(
-    OrganizationSchema.safeParse(validTreeOrganization({ path: [treeRoot, { ...treeSelf, name: "Saturn Return" }], query_by_path: [ROOT_ID, SELF_ID] })).success,
-    false,
-    "a PROJECT may not name a department-type entry",
-  );
-  assertEquals(
-    OrganizationSchema.safeParse(validTreeOrganization({
-      path: [treeRoot, treeProject, { ...treeSelf, name: "(default)", derived: true }],
-      derived_from: { source_uid: ROOT_ID, reason: "minted-department" },
-    })).success,
-    false,
-    "a DERIVED department has no catalog entry — a minted `(default)` needs no row, which falls out of the model rather than needing a special case",
-  );
+Deno.test("tree invariant 8 — uid_department_type is set on exactly the departments, wherever they hang", () => {
+  assertParses(directDepartment());
+  assertParses(validTreeOrganization());
+  assertIssueAt(directDepartment({ uid_department_type: null }), "uid_department_type");
+  assertIssueAt(validTreeOrganization({ uid_department_type: null }), "uid_department_type");
+  assertIssueAt(namedProject({ uid_department_type: TYPE_ID }), "uid_department_type");
+  assertIssueAt(namedRoot({ uid_department_type: TYPE_ID }), "uid_department_type");
 });
 
-Deno.test("tree — the depth cap is a SCHEMA constraint, not only a writer one", () => {
-  const doc = validTreeOrganization({
-    path: [treeRoot, treeProject, { uid: "eeeeeeeeeeeeeeeeeeee", name: "S2", derived: false }, treeSelf],
-    query_by_path: [ROOT_ID, PROJECT_ID, "eeeeeeeeeeeeeeeeeeee", SELF_ID],
-  });
-  assertEquals(OrganizationSchema.safeParse(doc).success, false);
+// ─── The levels (`OrgPath`) ─────────────────────────────────────────────────
+
+const at = (uid: string, level: string) => ({ uid, name: `Node ${uid[0]}`, level });
+const A = ROOT_ID;
+const B = PROJECT_ID;
+const C = "cccccccccccccccccccc";
+const D = "eeeeeeeeeeeeeeeeeeee";
+
+const LEGAL_PATHS = [
+  [at(A, "organization")],
+  [at(A, "organization"), at(B, "project")],
+  [at(A, "organization"), at(B, "department")],
+  [at(A, "organization"), at(B, "project"), at(C, "department")],
+];
+/** Each with the entry its first issue must name. */
+const ILLEGAL_PATHS: { label: string; path: ReturnType<typeof at>[]; issue: string }[] = [
+  { label: "a project at the top", path: [at(A, "project")], issue: "0.level" },
+  { label: "a department at the top", path: [at(A, "department")], issue: "0.level" },
+  { label: "a department at the top of a longer path", path: [at(A, "department"), at(B, "project")], issue: "0.level" },
+  { label: "an organization under an organization", path: [at(A, "organization"), at(B, "organization")], issue: "1.level" },
+  { label: "a project under a project", path: [at(A, "organization"), at(B, "project"), at(C, "project")], issue: "2.level" },
+  { label: "a project under a department", path: [at(A, "organization"), at(B, "department"), at(C, "project")], issue: "2.level" },
+  { label: "a department under a department", path: [at(A, "organization"), at(B, "department"), at(C, "department")], issue: "2.level" },
+  {
+    label: "four entries",
+    path: [at(A, "organization"), at(B, "project"), at(C, "department"), at(D, "department")],
+    issue: "",
+  },
+];
+
+Deno.test("OrgPath — accepts the four legal paths, and refuses each illegal one at the entry at fault", () => {
+  for (const path of LEGAL_PATHS) {
+    assertEquals(OrgPath.safeParse(path).success, true, path.map((n) => n.level).join(" / "));
+  }
+  for (const { label, path, issue } of ILLEGAL_PATHS) {
+    const result = OrgPath.safeParse(path);
+    assertEquals(result.success, false, label);
+    assertEquals(result.error?.issues[0].path.join("."), issue, label);
+  }
+  assertEquals(OrgPath.safeParse([]).success, false, "an empty path names nobody");
 });
 
-Deno.test("tree — crms_id is nullable, because a NON-LEAF node has no CRMS counterpart", () => {
-  // `null` is a real answer here — "this node is not a leaf" — not "unknown".
-  // ⚠️ It is only meaningful because the minting writer stamps an explicit
-  // `null`: `orders.crms_id` reads identically and is REQUIRED, because
-  // `createOrder` writes one. Same census, opposite verdicts.
+Deno.test("OrgPathNode — an entry states a level, and refuses the retired `derived`", () => {
+  const node = at(A, "organization");
+  const { level: _level, ...unlevelled } = node;
+  assertEquals(OrgPathNode.safeParse(node).success, true);
+  assertEquals(OrgPathNode.safeParse(unlevelled).success, false);
+  assertEquals(OrgPathNode.safeParse({ ...unlevelled, derived: false }).success, false);
+  assertEquals(OrgPathNode.safeParse({ ...node, derived: false }).success, false);
+  assertEquals(OrgPathNode.safeParse({ ...node, level: "season" }).success, false);
+});
+
+Deno.test("OrganizationSchema — an illegal path is refused, and so are the retired fields", () => {
+  for (const { label, path } of ILLEGAL_PATHS) {
+    const own = path[path.length - 1];
+    const doc = validOrganization({
+      uid: own.uid,
+      path,
+      query_by_path: path.map((n) => n.uid),
+      uid_department_type: own.level === "department" ? TYPE_ID : null,
+    });
+    // A set: four entries break the length and the levels both.
+    const refused = new Set(OrganizationSchema.safeParse(doc).error?.issues.map((i) => i.path[0]));
+    assertEquals([...refused], ["path"], label);
+  }
+  assertEquals(OrganizationSchema.safeParse(validOrganization({ derived_from: null })).success, false);
+  assertEquals(OrganizationSchema.safeParse(validOrganization({ description: "" })).success, false);
+});
+
+Deno.test("UpdateOrganizationInput — a client still sending `description` is not refused, and it is dropped", () => {
+  const parsed = UpdateOrganizationInput.safeParse({ version: 1, description: "Season 1" });
+  assertEquals(parsed.success, true);
+  assertEquals("description" in (parsed.data ?? {}), false);
+});
+
+Deno.test("tree — crms_id is nullable, for the nodes that were never numbered", () => {
   assertEquals(OrganizationSchema.safeParse(validOrganization({ crms_id: null })).success, true);
   assertEquals(OrganizationSchema.safeParse(validOrganization({ crms_id: undefined })).success, false, "nullable, never optional");
-});
-
-Deno.test("tree — an un-backfilled organization still parses, through the expand third", () => {
-  // Every arm of the refinement is guarded on `path` being present; that guard
-  // comes out in the same commit as the optionality.
-  assertEquals(OrganizationSchema.safeParse(validOrganization()).success, true);
 });
 
 Deno.test("invariant 16 — name_key is the fold of the node's OWN name, at every depth", () => {
@@ -590,6 +547,8 @@ Deno.test("S3 — a contact row's roles are RoleIds", () => {
 Deno.test("invariant 15 — only a ROOT may be an individual", () => {
   assertParses(validOrganization({ individual: true }));
   assertIssueAt(validTreeOrganization({ individual: true }), "individual");
+  assertIssueAt(namedProject({ individual: true }), "individual");
+  assertIssueAt(directDepartment({ individual: true }), "individual");
   assertParses(validTreeOrganization({ individual: false }));
 });
 

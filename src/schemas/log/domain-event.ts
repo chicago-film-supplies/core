@@ -51,8 +51,7 @@ export const DOMAIN_EVENT_MSGS = [
   // `{ organization_uid, xero_id, holder_uids }`. Emitted from
   // `api-cloudrun/src/services/organizations.ts` in api-cloudrun.
   "organization_xero_id_shared",
-  // A re-parent collided with a sibling and MERGED the moved node into it
-  // (api-cloudrun#1153): every reference repointed, and the loser either deleted
+  // An operator merged one organization node into another: every reference repointed, and the loser either deleted
   // or — when its money had to stay under its own Xero contact — KEPT as a
   // tombstone naming the survivor in `merged_to` (api-cloudrun#978). The loser's
   // Xero contact is renamed `Merged #N · …` and archived, best-effort, so this

@@ -99,8 +99,8 @@ import {
   storeLocationsField,
   storeQuantityField,
   TimestampFields,
-  UidNameRef,
-  type UidNameRefType,
+  SupplierSnapshot,
+  type SupplierSnapshotType,
 } from "./common.ts";
 import { type BookingDestinationRef, BookingDestinationRefSchema } from "./booking.ts";
 import { allocationUnitsIssue, MovementAllocationInput, type MovementAllocationInputType } from "./transaction.ts";
@@ -437,10 +437,10 @@ export interface OutOfService {
   uid_destination: string | null;
   /**
    * Who does the work — the Xero contact a repair or cleaning bill goes to.
-   * Not always the `destination`'s occupant. A point-in-time `{uid, name}`
-   * snapshot, like `Movement.supplier`.
+   * Not always the `destination`'s occupant. A point-in-time snapshot, like
+   * `Movement.supplier`.
    */
-  supplier: UidNameRefType | null;
+  supplier: SupplierSnapshotType | null;
   sources: DocSourceType[];
   query_by_sources: string[];
   /**
@@ -640,9 +640,9 @@ export const OutOfServiceSchema: z.ZodType<OutOfService> = z.strictObject({
   dates: OOSDatesSchema,
   destination: BookingDestinationRefSchema.nullable().meta({ label: "Destination" }),
   uid_destination: FirestoreId.nullable(),
-  // ⚠️ The `label` is REQUIRED: `UidNameRef.name` is a labelless column, so the
+  // ⚠️ The `label` is REQUIRED: the snapshot's `path` is a labelless column, so the
   // key holding it must name it (`display-columns.test.ts` T9).
-  supplier: UidNameRef.nullable().meta({ label: "Supplier" }),
+  supplier: SupplierSnapshot.nullable().meta({ label: "Supplier" }),
   // Bare `z.array(DocSource)` — the dropped `.default([])` is core#95 batch
   // 10. 2/2 prod, 4/4 dev already carry the key (`createOutOfServiceRecord`
   // writes a literal `sources: [...]`).

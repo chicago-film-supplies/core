@@ -7,6 +7,7 @@
  * pass against a schema that simply accepted everything.
  */
 import { assert, assertEquals } from "@std/assert";
+import { buildSupplierSnapshot } from "../src/schemas/mod.ts";
 import { getTestDoc } from "../src/schemas/testing.ts";
 import { MOVEMENT_OVERRIDES } from "./helpers/movement.ts";
 import {
@@ -364,7 +365,7 @@ function movementBase(code: MovementKindCode, over: Record<string, unknown> = {}
     cost: contract.cost === "required" ? { amount_cents: -40000, unit_cost: 200, unit_costs_cents: [200, 200] } : null,
     // ⚠️ A `purchase` MUST carry a supplier, and a stored purchase with an
     // explicit `null` one is what the schema refuses; the base states none.
-    supplier: type === "purchase" || subrent ? { uid: SUPPLIER, name: "Test Supplier" } : null,
+    supplier: type === "purchase" || subrent ? buildSupplierSnapshot({ uid: SUPPLIER, name: "Test Supplier" }) : null,
     lines,
     date: "2026-03-01T00:00:00Z",
     date_fs: mockTimestamp,

@@ -4,11 +4,11 @@ import { PERSON_NAMES_SYNONYM_SET, typesenseAddressFields } from "./types.ts";
 /** Typesense collection config for organizations. */
 export const organizations: TypesenseCollectionConfig = {
   alias: "organizations",
-  version: 19,
+  version: 20,
   firestoreCollection: "organizations",
-  collectionName: "organizations_v19",
+  collectionName: "organizations_v20",
   schema: {
-    name: "organizations_v19",
+    name: "organizations_v20",
     enable_nested_fields: true,
     // `/` joins the composed name's segments (`ORG_NAME_DELIMITER`), so without
     // it a search for "Locations" cannot match
@@ -21,10 +21,8 @@ export const organizations: TypesenseCollectionConfig = {
       // `composeOrgName(path)` once the producer lands; the flag is what lets
       // the corpus be purged between those two states without the sync 400ing.
       { name: "name", type: "string", sort: true, stem: true, facet: false, optional: true },
-      { name: "description", type: "string", stem: true, optional: true },
-      // `optional: true` because `Organization.crms_id` is now NULLABLE: a
-      // minted root or project has no CRMS counterpart and must not create one.
-      // Without this the sync 400s on the first non-leaf node.
+      // `optional: true` because `Organization.crms_id` is NULLABLE: without this
+      // the sync 400s on the first node that was never numbered.
       { name: "crms_id", type: "int64", sort: true, index: true, facet: false, optional: true },
       { name: "crms_id_str", type: "string", index: true, sort: false, facet: false, optional: true },
       { name: "xero_id", type: "string", facet: false, optional: true },
@@ -50,46 +48,20 @@ export const organizations: TypesenseCollectionConfig = {
       { name: "path", type: "object[]", optional: true },
       { name: "path.uid", type: "string[]", facet: false, optional: true },
       { name: "path.name", type: "string[]", stem: true, facet: false, optional: true },
-      // 🔴 **DERIVED at index time, and it has to be.** Typesense cannot facet
-      // on an array's LENGTH, and the level is `ORG_LEVELS[path.length - 1]` —
-      // there is no stored `level` and there must not be, or it could disagree
-      // with `path`. This is a PROJECTION rebuilt from Firestore by
-      // `syncTypesenseCollections()`, never a second authority.
+      // Each entry's level, so a picker can fill its slots from a hit (`orgSlots`).
+      // ⚠️ **`facet: true` is what keeps it out of the text search**: the manager's
+      // `query_by` is every non-facet string a column covers, and a customer typing
+      // "project" would otherwise match every project.
+      { name: "path.level", type: "string[]", facet: true, optional: true },
+      // The node's OWN level, `orgLevel`: DERIVED at index time, because a filter on
+      // `path.level` matches an ancestor's level as well as the node's. A PROJECTION
+      // rebuilt by `syncTypesenseCollections()`, never a second authority.
       //
       // A declared column (`TYPESENSE_ROLLUP_COLUMNS.organizations`) and
       // `facet: true`, which together are what make `filter_by: level:=department`
       // legal on the org picker through the generic filter surface rather than
       // an undeclared filter the manager's surface rules refuse.
       { name: "level", type: "string", facet: true, optional: true },
-      // 🔴 **DERIVED at index time for the SAME reason `level` is, and from the
-      // one segment `level` cannot see: `path.at(-1).derived`.** A minted
-      // `(default)` project indexes with `name = composeOrgName(path)`, and that
-      // compose DROPS the derived segment — so the placeholder's label is
-      // character-for-character its root's, and every org picker shows two rows
-      // an operator cannot tell apart (api-cloudrun#791).
-      //
-      // 🔴 **The producer must run on the SOURCE, before `stripUndeclaredFields`.**
-      // This config declares `path`, `path.uid` and `path.name` and never
-      // `path.derived` — deliberately, and that line is not being crossed here
-      // (see `api-cloudrun/.claude/skills/organization-tree/SKILL.md`). So by
-      // `postProcess` the flag is already gone, and since `!undefined` is TRUE a
-      // producer placed there would index `derived: false` CORPUS-WIDE with
-      // nothing red. That is the `deliveries`/`pickups` shape, which indexed a
-      // constant-true facet on 644 of 1,000 prod orders before anyone noticed.
-      // `api-cloudrun/tests/unit/typesenseOrgLevel.test.ts` carries the
-      // population assertion that makes the placement checkable rather than
-      // merely documented.
-      //
-      // ⚠️ **`optional: true` matches `level`, and it has a SHARPER failure than
-      // `level` does.** In Typesense a `filter_by` on an optional field excludes
-      // documents that do not carry it — so a client filtering `derived:=false`
-      // against an index that has not been reindexed yet gets an EMPTY picker,
-      // where an absent `level` merely makes one filter return nothing. The
-      // ordering that avoids it (core → api → reindex → verify the alias flip →
-      // only then the client filter) is owned by
-      // `api-cloudrun/.claude/plans/post-cutover-issue-roadmap.md`, because it
-      // cannot be enforced from inside this file.
-      { name: "derived", type: "bool", facet: true, optional: true },
       // ── The merge link (api-cloudrun#978) ─────────────────────────────────
       //
       // 🔴 **`merged` is DERIVED at index time from `merged_to`, because
@@ -109,8 +81,7 @@ export const organizations: TypesenseCollectionConfig = {
       // the key and 12 true; the same inside `_eval(...)`). No tombstone can
       // exist before the producer ships, because both land in the same api
       // commit. ⚠️ **So `merged:=false` is the wrong reader**: it drops every
-      // document indexed without the field, which is the `derived` note's
-      // empty-picker geometry above.
+      // document indexed without the field, and the picker comes back empty.
       //
       // The manager's dormancy sort becomes
       // `_eval(activity_at:>=<cutoff> && merged:!=true)`, so a tombstone sorts
@@ -151,8 +122,8 @@ export const organizations: TypesenseCollectionConfig = {
       // claim about the CORPUS, standing in for a claim about the SCHEMA, which
       // is the hazard `api-cloudrun/CLAUDE.md` names under Ratchet H.
       //
-      // The org tree's 30 MINTED ancestors are the first documents to exercise
-      // it: a minted root has no billing address by construction, so all 30
+      // The tree's 30 migrated ancestors were the first documents to exercise
+      // it: none had a billing address, so all 30
       // failed to index while every real organization synced fine. ⚠️ The same
       // 400 was already reachable through the API — `CreateOrganizationInput`
       // accepts a null `billing_address` — so this was a live latent defect, not

@@ -542,3 +542,28 @@ Deno.test("xeroLineRefs: the caller's account, the line's tracking first, the pr
     assertEquals(xeroLineRefs(line, p, "4100", options, known), want, label);
   }
 });
+
+// ── the stored shape of an organization path (api-cloudrun#1690) ─────
+
+Deno.test("an order, invoice and bill hash the same whatever shape their organization path has", () => {
+  const C = "aaaaaaaaaaaaaaaaaaaa";
+  const D = "cccccccccccccccccccc";
+  const before = [{ uid: C, name: "Acme", derived: false }, { uid: "bbbbbbbbbbbbbbbbbbbb", name: "(default)", derived: true }, { uid: D, name: "Grip", derived: false }];
+  const after = [{ uid: C, name: "Acme", level: "organization" }, { uid: D, name: "Grip", level: "department" }];
+  const document = (counterparty: Record<string, unknown>) => ({
+    number: 7, subject: "Shoot", reference: "PO-1", date: "2026-10-19T00:00:00.000-05:00", due_date: null, items: [line("tent", 5000)], counterparty,
+  });
+  const customer = { uid: D, xero_id: "contact-1" };
+  const supplier = { uid: C };
+  for (const [schema, party] of [[OrderSchema, customer], [InvoiceSchema, customer]] as const) {
+    const hash = (counterparty: Record<string, unknown>) => xeroProjectionHash(schema, document(counterparty));
+    assertEquals(hash({ ...party, path: after }), hash({ ...party, path: before }));
+    assertNotEquals(hash({ ...party, xero_id: "contact-2", path: after }), hash({ ...party, path: after }), "the contact does move it");
+  }
+  const billHashOf = (counterparty: Record<string, unknown>) => billHash({ counterparty });
+  assertEquals(
+    billHashOf({ ...supplier, path: [{ uid: C, name: "Vision", level: "organization" }] }),
+    billHashOf({ ...supplier, path: [{ uid: C, name: "Vision", derived: false }] }),
+  );
+  assertNotEquals(billHashOf({ uid: D, path: [] }), billHashOf({ ...supplier, path: [] }), "the supplier does move it");
+});

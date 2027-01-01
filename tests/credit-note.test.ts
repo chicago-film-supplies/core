@@ -41,7 +41,7 @@ function makeCreditNote(overrides: Record<string, unknown> = {}) {
     counterparty: {
       uid: ORG,
       // Required since core#77 — every stored snapshot carries the frozen chain.
-      path: [{ uid: ORG, name: "Acme Corp", derived: false }],
+      path: [{ uid: ORG, name: "Acme Corp", level: "organization" }],
       xero_id: null,
       billing_address: null,
     },
