@@ -1041,7 +1041,7 @@
         {
           "kind": "interface",
           "name": "Card",
-          "declaration": "interface Card {\n  uid: string;\n  uid_list: string;\n  uid_thread: string;\n  status: CardStatus;\n  action: CardAction | null;\n  position: number;\n  subject: string;\n  body: CommentBodyJson | null;\n  body_text: string;\n  dates: CardDatesType;\n  all_day: boolean;\n  date_fs: FirestoreTimestampType | null;\n  destination: DocDestinationEndpointType | null;\n  organization: CardOrganizationType | null;\n  sources: DocSourceType[];\n  fulfillments?: CardFulfillmentsSourceType;\n  purchases?: CardPurchasesSourceType;\n  uid_assignees: string[];\n  locked: CardLockKey[];\n  recurrence_parent_uid: string | null;\n  recurrence_index: number | null;\n  recurrence_overrides: string[];\n  version: number;\n  created_by: ActorRefType;\n  updated_by: ActorRefType;\n  created_at: FirestoreTimestampType;\n  updated_at: FirestoreTimestampType;\n}",
+          "declaration": "interface Card {\n  uid: string;\n  uid_list: string;\n  uid_thread: string;\n  status: CardStatus;\n  action: CardAction | null;\n  position: number;\n  subject: string;\n  body: CommentBodyJson | null;\n  body_text: string;\n  dates: CardDatesType;\n  all_day: boolean;\n  date_fs: FirestoreTimestampType | null;\n  destination: DocDestinationEndpointType | null;\n  organization: CardOrganizationType | null;\n  sources: DocRefType[];\n  query_by_sources?: string[];\n  fulfillments?: CardFulfillmentsSourceType;\n  purchases?: CardPurchasesSourceType;\n  uid_assignees: string[];\n  locked: CardLockKey[];\n  recurrence_parent_uid: string | null;\n  recurrence_index: number | null;\n  recurrence_overrides: string[];\n  version: number;\n  created_by: ActorRefType;\n  updated_by: ActorRefType;\n  created_at: FirestoreTimestampType;\n  updated_at: FirestoreTimestampType;\n}",
           "doc": "Card Firestore document shape."
         },
         {
@@ -1149,8 +1149,8 @@
         {
           "kind": "variable",
           "name": "CardSources",
-          "declaration": "const CardSources: z.ZodType<DocSourceType[]>;",
-          "doc": "`sources[]` on a card and on a recurrence's `prototype`: any\n{@link DocSourceType} except an organization.\n\n🔴 **Refused because an organization MERGE cannot reach it** (api-cloudrun#978).\nThe merge repoints every reference to the loser it can find. A `sources[]`\nentry is matched by `array-contains` on the WHOLE element, including the\noptional `label`, so a writer cannot find every card naming an org. Such a\ncard would keep pointing at a deleted node, or at a tombstone, without\nanything reporting it. Nothing writes one today: 0 stored cards or\nrecurrences carry an organization source, and the manager only copies a\ncard's existing `sources`. So the refinement closes a hole rather than\nbreaking a writer.\n\n⚠️ **Not a narrowing of `CFS_SOURCE_COLLECTIONS`.** That enum is shared with\nthreads, comments and movements, where an organization source is legal and\nthe merge does repoint it.\n\n⚠️ **A REFINE on a client-sent input, so the manager ships first**\n(`cfs-release-order`). It is safe in either order today only because no\nclient sends one."
+          "declaration": "const CardSources: z.ZodType<DocRefType[]>;",
+          "doc": "`sources[]` on a card and on a recurrence's `prototype`: any\n{@link DocRefType} except an organization.\n\n🔴 **Refused because an organization MERGE does not reach it** (api-cloudrun#978).\nThe merge repoints every reference to the loser that it looks for, and it\nlooks for none here: a recurrence's prototype has no key to find it by. Such a\ncard would keep pointing at a deleted node, or at a tombstone, without\nanything reporting it. Nothing writes one today: 0 stored cards or\nrecurrences carry an organization source, and the manager only copies a\ncard's existing `sources`. So the refinement closes a hole rather than\nbreaking a writer.\n\n⚠️ **Not a narrowing of `CFS_SOURCE_COLLECTIONS`.** That enum is shared with\nthreads, comments and movements, where an organization source is legal and\nthe merge does repoint it."
         },
         {
           "kind": "typeAlias",
@@ -1395,7 +1395,7 @@
         {
           "kind": "interface",
           "name": "Comment",
-          "declaration": "interface Comment {\n  uid: string;\n  uid_thread: string;\n  sources: DocSourceType[];\n  body: CommentBodyJson;\n  body_text: string;\n  reactions: Record<string, Record<string, ActorRefType>>;\n  git?: CommentGitMirror;\n  version: number;\n  created_by: ActorRefType;\n  deleted_at: FirestoreTimestampType | null;\n  deleted_by: ActorRefType | null;\n  updated_by: ActorRefType;\n  created_at: FirestoreTimestampType;\n  updated_at: FirestoreTimestampType;\n}",
+          "declaration": "interface Comment {\n  uid: string;\n  uid_thread: string;\n  sources: DocRefType[];\n  query_by_sources?: string[];\n  body: CommentBodyJson;\n  body_text: string;\n  reactions: Record<string, Record<string, ActorRefType>>;\n  git?: CommentGitMirror;\n  version: number;\n  created_by: ActorRefType;\n  deleted_at: FirestoreTimestampType | null;\n  deleted_by: ActorRefType | null;\n  updated_by: ActorRefType;\n  created_at: FirestoreTimestampType;\n  updated_at: FirestoreTimestampType;\n}",
           "doc": "Comment Firestore document shape."
         },
         {
@@ -1593,7 +1593,7 @@
         {
           "kind": "interface",
           "name": "CreateCardInputType",
-          "declaration": "interface CreateCardInputType {\n  uid?: string;\n  uid_list: string;\n  subject: string;\n  status?: CardStatus;\n  position?: number;\n  body?: CommentBodyJson | null;\n  body_text?: string;\n  dates?: CardDatesType;\n  all_day?: boolean;\n  destination?: DocDestinationEndpointType | null;\n  organization?: CardOrganizationType | null;\n  sources?: DocSourceType[];\n  uid_assignees?: string[];\n  locked?: CardLockKey[];\n}",
+          "declaration": "interface CreateCardInputType {\n  uid?: string;\n  uid_list: string;\n  subject: string;\n  status?: CardStatus;\n  position?: number;\n  body?: CommentBodyJson | null;\n  body_text?: string;\n  dates?: CardDatesType;\n  all_day?: boolean;\n  destination?: DocDestinationEndpointType | null;\n  organization?: CardOrganizationType | null;\n  sources?: DocRefType[];\n  uid_assignees?: string[];\n  locked?: CardLockKey[];\n}",
           "doc": "Input for POST /cards."
         },
         {
@@ -2576,6 +2576,24 @@
         },
         {
           "kind": "variable",
+          "name": "DocRef",
+          "declaration": "const DocRef: z.ZodType<DocRefType>;",
+          "doc": "Zod schema for a stored {@link DocRefType}."
+        },
+        {
+          "kind": "variable",
+          "name": "DocRefInput",
+          "declaration": "const DocRefInput: z.ZodType<DocRefType>;",
+          "doc": "{@link DocRef} for an INPUT schema: a key it does not know, `label` included, is dropped."
+        },
+        {
+          "kind": "interface",
+          "name": "DocRefType",
+          "declaration": "interface DocRefType {\n  collection: CfsSourceCollectionType;\n  uid: string;\n}",
+          "doc": "A `{collection, uid}` pointer with **no name**: what a thread, comment or card\nbelongs to (api-cloudrun#853, owner 2026-12-31).\n\nA name is looked up when it is read, never stored here. Most of these records\ncan be renamed, and a stored name would reach every reader of the document,\ncustomers included, whether or not they may see the record it names.\n\n🔴 **Do not add a field.** An `array-contains` lookup on `sources` compares the\nwhole map, so one extra key hides the document from it. Measured on prod\nmovements: the exact map matched 86, the same map without its `label` 0."
+        },
+        {
+          "kind": "variable",
           "name": "DocSource",
           "declaration": "const DocSource: z.ZodType<DocSourceType>;",
           "doc": "Zod schema for a polymorphic doc reference."
@@ -2584,7 +2602,7 @@
           "kind": "interface",
           "name": "DocSourceType",
           "declaration": "interface DocSourceType {\n  collection: CfsSourceCollectionType;\n  uid: string;\n  label?: string | null;\n}",
-          "doc": "A `{collection, uid}` pointer to any Firestore document. Used polymorphically\nby Thread, Comment, and Card to reference the source docs they belong to.\n\nLives here (not in thread.ts where it originated) because it's a shared\nprimitive — the \"thread\" prefix misled readers into thinking it was\nthread-specific."
+          "doc": "A `{collection, uid}` pointer to any Firestore document, with an optional\nstored name. Used by movements, out-of-service records and credits, which are\nfound by their `query_by_sources` strings.\n\nThreads, comments and cards use {@link DocRefType}, which has no name."
         },
         {
           "kind": "interface",
@@ -7365,7 +7383,7 @@
         {
           "kind": "interface",
           "name": "RecurrencePrototypeType",
-          "declaration": "interface RecurrencePrototypeType {\n  subject: string;\n  body: CommentBodyJson | null;\n  body_text: string;\n  status: CardStatus;\n  destination: DocDestinationEndpointType | null;\n  sources: DocSourceType[];\n  uid_assignees: string[];\n  locked: CardLockKey[];\n}",
+          "declaration": "interface RecurrencePrototypeType {\n  subject: string;\n  body: CommentBodyJson | null;\n  body_text: string;\n  status: CardStatus;\n  destination: DocDestinationEndpointType | null;\n  sources: DocRefType[];\n  uid_assignees: string[];\n  locked: CardLockKey[];\n}",
           "doc": "The card prototype — fields that materialize verbatim into each instance\ncard unless per-instance `recurrence_overrides` pin them. Mirrors\n`CreateCardInputType` minus `uid_list`, `position`, and `date`\n(those live on the Recurrence root since they're series-level concerns)."
         },
         {
@@ -8751,7 +8769,7 @@
         {
           "kind": "interface",
           "name": "Thread",
-          "declaration": "interface Thread {\n  uid: string;\n  sources: DocSourceType[];\n  title: string | null;\n  last_message_at: FirestoreTimestampType | null;\n  last_message_preview: string;\n  comment_count: number;\n  version: number;\n  created_by: ActorRefType;\n  updated_by: ActorRefType;\n  created_at: FirestoreTimestampType;\n  updated_at: FirestoreTimestampType;\n}",
+          "declaration": "interface Thread {\n  uid: string;\n  sources: DocRefType[];\n  query_by_sources?: string[];\n  title: string | null;\n  last_message_at: FirestoreTimestampType | null;\n  last_message_preview: string;\n  comment_count: number;\n  version: number;\n  created_by: ActorRefType;\n  updated_by: ActorRefType;\n  created_at: FirestoreTimestampType;\n  updated_at: FirestoreTimestampType;\n}",
           "doc": "Thread Firestore document shape."
         },
         {
@@ -9219,7 +9237,7 @@
         {
           "kind": "interface",
           "name": "UpdateCardInputType",
-          "declaration": "interface UpdateCardInputType {\n  uid_list?: string;\n  status?: CardStatus;\n  position?: number;\n  subject?: string;\n  body?: CommentBodyJson | null;\n  body_text?: string;\n  dates?: CardDatesType;\n  all_day?: boolean;\n  destination?: DocDestinationEndpointType | null;\n  organization?: CardOrganizationType | null;\n  sources?: DocSourceType[];\n  uid_assignees?: string[];\n  version: number;\n}",
+          "declaration": "interface UpdateCardInputType {\n  uid_list?: string;\n  status?: CardStatus;\n  position?: number;\n  subject?: string;\n  body?: CommentBodyJson | null;\n  body_text?: string;\n  dates?: CardDatesType;\n  all_day?: boolean;\n  destination?: DocDestinationEndpointType | null;\n  organization?: CardOrganizationType | null;\n  sources?: DocRefType[];\n  uid_assignees?: string[];\n  version: number;\n}",
           "doc": "Input for PATCH /cards/:uid — all fields optional except version.\n\n🔴 **`locked` is deliberately ABSENT here while `CreateCardInputType` has it.\nA card's lock set is settable at birth and never afterwards, and the\nasymmetry is the point.** `locked[]` is a server-authored ACL, not user\ncontent: `buildEventCards` stamps `ORDER_CARD_LOCKED` on every order-derived\ncard so an operator cannot edit the subject, re-point the destination or\ndelete a card while its order still exists. Accepting `locked` on PATCH would\nlet anyone holding `cards.update` unlock their own card and then edit the very\nfield the lock protects — a one-request escalation past every one of those\nguards, including `\"card\"`, the sentinel that blocks DELETE and which\n`eventCardReconcile` treats as a load-bearing invariant.\n\nKeeping it on CREATE is not the same hole. A client can only create a\nhand-authored card, and choosing its own new card's locks harms nobody —\nthe worst case is an undeletable to-do of its own making. Order-derived cards\nare minted server-side at a derived id and never come through this input at\nall.\n\nSo: **to change a lock set, change the writer that stamps it.** There is no\nAPI path, by design. Decided 2026-09-04 (core#79), which was filed because\nthe asymmetry was silent rather than wrong."
         },
         {
@@ -10441,6 +10459,22 @@
           "name": "destinationJoinViolations",
           "signature": "destinationJoinViolations(items: ReadonlyArray<unknown>, destinations: ReadonlyArray<unknown>): DestinationJoinViolation[]",
           "doc": "Where the destination dividers and pairs of one document disagree — the rule\n{@link checkDestinationJoin} enforces on the order and fulfillment schemas, as\ndata, so a WRITER can refuse the same input with a 400 before it builds a\ndocument the schema would reject with a 500. One author: the refinement is this\nfunction plus an `addIssue` per entry, and api-cloudrun's write guard (which\nalso covers invoices) calls it rather than keeping a second copy.\n\nThe join is the divider's `uid` = the pair's `uid` (see\n{@link DocDestinationType.uid}), and it is a plain biconditional: every divider\nis answered by a pair and every pair names a divider.\n\n🔴 **There is no divider-less exemption any more** (api-cloudrun#1154, owner\n2026-09-28). A document with no dividers and ONE pair used to be legal as a\n\"single-entry deduction\" — the lone pair answered every line — and it was the\nshape that let a second destination be added beside an unjoined first one.\nEvery order is now born with its divider (`items.min(1)` plus\n{@link leadingDividerViolations}), so the shape is unrepresentable on the\norder and fulfillment and the exemption had nothing left to exempt. 0 stored\ndocuments used it in either project (measured 2026-09-28).\n\nA row with a non-string `uid` is skipped: the schema parse owns it.",
+          "paramTags": [],
+          "returnsTag": null
+        },
+        {
+          "kind": "function",
+          "name": "docRefKey",
+          "signature": "docRefKey(ref: typeLiteral): string",
+          "doc": "One pointer as a `query_by_sources` string: `<collection>:<uid>`.",
+          "paramTags": [],
+          "returnsTag": null
+        },
+        {
+          "kind": "function",
+          "name": "docRefKeys",
+          "signature": "docRefKeys(sources: readonly typeLiteral[]): string[]",
+          "doc": "The `query_by_sources` mirror of `sources`: each one's {@link docRefKey}, in order.",
           "paramTags": [],
           "returnsTag": null
         },
@@ -12241,6 +12275,24 @@
         },
         {
           "kind": "variable",
+          "name": "DocRef",
+          "declaration": "const DocRef: z.ZodType<DocRefType>;",
+          "doc": "Zod schema for a stored {@link DocRefType}."
+        },
+        {
+          "kind": "variable",
+          "name": "DocRefInput",
+          "declaration": "const DocRefInput: z.ZodType<DocRefType>;",
+          "doc": "{@link DocRef} for an INPUT schema: a key it does not know, `label` included, is dropped."
+        },
+        {
+          "kind": "interface",
+          "name": "DocRefType",
+          "declaration": "interface DocRefType {\n  collection: CfsSourceCollectionType;\n  uid: string;\n}",
+          "doc": "A `{collection, uid}` pointer with **no name**: what a thread, comment or card\nbelongs to (api-cloudrun#853, owner 2026-12-31).\n\nA name is looked up when it is read, never stored here. Most of these records\ncan be renamed, and a stored name would reach every reader of the document,\ncustomers included, whether or not they may see the record it names.\n\n🔴 **Do not add a field.** An `array-contains` lookup on `sources` compares the\nwhole map, so one extra key hides the document from it. Measured on prod\nmovements: the exact map matched 86, the same map without its `label` 0."
+        },
+        {
+          "kind": "variable",
           "name": "DocSource",
           "declaration": "const DocSource: z.ZodType<DocSourceType>;",
           "doc": "Zod schema for a polymorphic doc reference."
@@ -12249,7 +12301,7 @@
           "kind": "interface",
           "name": "DocSourceType",
           "declaration": "interface DocSourceType {\n  collection: CfsSourceCollectionType;\n  uid: string;\n  label?: string | null;\n}",
-          "doc": "A `{collection, uid}` pointer to any Firestore document. Used polymorphically\nby Thread, Comment, and Card to reference the source docs they belong to.\n\nLives here (not in thread.ts where it originated) because it's a shared\nprimitive — the \"thread\" prefix misled readers into thinking it was\nthread-specific."
+          "doc": "A `{collection, uid}` pointer to any Firestore document, with an optional\nstored name. Used by movements, out-of-service records and credits, which are\nfound by their `query_by_sources` strings.\n\nThreads, comments and cards use {@link DocRefType}, which has no name."
         },
         {
           "kind": "variable",
@@ -13101,6 +13153,14 @@
         },
         {
           "kind": "function",
+          "name": "checkSourceKeys",
+          "signature": "checkSourceKeys(doc: typeLiteral, ctx: z.RefinementCtx): void",
+          "doc": "Refuse a `query_by_sources` that is not {@link docRefKeys} of the document's own `sources`.",
+          "paramTags": [],
+          "returnsTag": null
+        },
+        {
+          "kind": "function",
           "name": "checkZeroPricedAmount",
           "signature": "checkZeroPricedAmount(item: ZeroPricedChargeLike, ctx: z.RefinementCtx): void",
           "doc": "**Invariant (1) of the `zero_priced` campaign: a line flagged `zero_priced`\ncarries no charge.** Owner ruling, 2026-09-07: *\"zero priced should prevent a\ncharge\"*, restated 2026-09-08 to cover the catalog grain too — the rule holds\nat EVERY grain, with no exceptions.\n\n🔴 **Nothing used to tie the flag to the amount, and that is precisely how the\ncorpus drifted.** `zero_priced` is applied to a price in exactly one place —\n`core/src/utils/order-lines.ts`, which zeroed the line's base for a flagged component —\nwhich runs client-side, ONCE, at line construction, and the resulting `0` is\nthen stored. Every pricer downstream reads the stored rates and never\nconsults the flag, so once a non-zero amount arrives by any route nothing\nre-zeroes it. Measured before this refinement existed: **53 order lines across\n35 documents** and **65 catalog component entries across 37 products**, both\nenvironments, including nine lines carrying $15,318 of charge on an ACTIVE\norder while its Xero quote correctly excluded them.\n\n⚠️ **PER-ITEM on purpose, unlike invariants (2) and (3).** This rule needs only\nthe item it is given — a flag and an amount on one object — so it is safe on\nthe 29 test sites that parse a line item in isolation. The other two (*a\nflagged line is a COMPONENT*, *a component STATES the flag*) cannot be\nexpressed here at all, because deciding componenthood requires the sibling\narray; both live in {@link checkZeroPricedComponents}, the array-level\nrefinement on each grain's `items`.\n\n⚠️ **A flagged line with NO price is fine** and is not reported: absence cannot\ncharge anything, and dividers reach this check with `price: null`.\n\nThe rule itself is {@link zeroPricedChargeIssue}, which reads all three money\nmeasures (a stated total, a rate, `amount_cents`) and reports ONE issue, so\nthis refine and the payable one cannot disagree (api-cloudrun#1598).",
@@ -13149,6 +13209,22 @@
           "name": "deriveName",
           "signature": "deriveName(parts: NamePartsLike): string",
           "doc": "Canonical join rule for deriving a single display string from name parts.\nJoins `[first_name, middle_name, last_name]` with single spaces (missing\nparts are dropped, never produce empty padding) and appends ` (pronunciation)`\nwhen set. This is the single source of truth — every `name` field on a\nstored document and `ActorRef.name` is computed by passing through here.",
+          "paramTags": [],
+          "returnsTag": null
+        },
+        {
+          "kind": "function",
+          "name": "docRefKey",
+          "signature": "docRefKey(ref: typeLiteral): string",
+          "doc": "One pointer as a `query_by_sources` string: `<collection>:<uid>`.",
+          "paramTags": [],
+          "returnsTag": null
+        },
+        {
+          "kind": "function",
+          "name": "docRefKeys",
+          "signature": "docRefKeys(sources: readonly typeLiteral[]): string[]",
+          "doc": "The `query_by_sources` mirror of `sources`: each one's {@link docRefKey}, in order.",
           "paramTags": [],
           "returnsTag": null
         },
@@ -14133,7 +14209,7 @@
         {
           "kind": "interface",
           "name": "Card",
-          "declaration": "interface Card {\n  uid: string;\n  uid_list: string;\n  uid_thread: string;\n  status: CardStatus;\n  action: CardAction | null;\n  position: number;\n  subject: string;\n  body: CommentBodyJson | null;\n  body_text: string;\n  dates: CardDatesType;\n  all_day: boolean;\n  date_fs: FirestoreTimestampType | null;\n  destination: DocDestinationEndpointType | null;\n  organization: CardOrganizationType | null;\n  sources: DocSourceType[];\n  fulfillments?: CardFulfillmentsSourceType;\n  purchases?: CardPurchasesSourceType;\n  uid_assignees: string[];\n  locked: CardLockKey[];\n  recurrence_parent_uid: string | null;\n  recurrence_index: number | null;\n  recurrence_overrides: string[];\n  version: number;\n  created_by: ActorRefType;\n  updated_by: ActorRefType;\n  created_at: FirestoreTimestampType;\n  updated_at: FirestoreTimestampType;\n}",
+          "declaration": "interface Card {\n  uid: string;\n  uid_list: string;\n  uid_thread: string;\n  status: CardStatus;\n  action: CardAction | null;\n  position: number;\n  subject: string;\n  body: CommentBodyJson | null;\n  body_text: string;\n  dates: CardDatesType;\n  all_day: boolean;\n  date_fs: FirestoreTimestampType | null;\n  destination: DocDestinationEndpointType | null;\n  organization: CardOrganizationType | null;\n  sources: DocRefType[];\n  query_by_sources?: string[];\n  fulfillments?: CardFulfillmentsSourceType;\n  purchases?: CardPurchasesSourceType;\n  uid_assignees: string[];\n  locked: CardLockKey[];\n  recurrence_parent_uid: string | null;\n  recurrence_index: number | null;\n  recurrence_overrides: string[];\n  version: number;\n  created_by: ActorRefType;\n  updated_by: ActorRefType;\n  created_at: FirestoreTimestampType;\n  updated_at: FirestoreTimestampType;\n}",
           "doc": "Card Firestore document shape."
         },
         {
@@ -14223,8 +14299,14 @@
         {
           "kind": "variable",
           "name": "CardSources",
-          "declaration": "const CardSources: z.ZodType<DocSourceType[]>;",
-          "doc": "`sources[]` on a card and on a recurrence's `prototype`: any\n{@link DocSourceType} except an organization.\n\n🔴 **Refused because an organization MERGE cannot reach it** (api-cloudrun#978).\nThe merge repoints every reference to the loser it can find. A `sources[]`\nentry is matched by `array-contains` on the WHOLE element, including the\noptional `label`, so a writer cannot find every card naming an org. Such a\ncard would keep pointing at a deleted node, or at a tombstone, without\nanything reporting it. Nothing writes one today: 0 stored cards or\nrecurrences carry an organization source, and the manager only copies a\ncard's existing `sources`. So the refinement closes a hole rather than\nbreaking a writer.\n\n⚠️ **Not a narrowing of `CFS_SOURCE_COLLECTIONS`.** That enum is shared with\nthreads, comments and movements, where an organization source is legal and\nthe merge does repoint it.\n\n⚠️ **A REFINE on a client-sent input, so the manager ships first**\n(`cfs-release-order`). It is safe in either order today only because no\nclient sends one."
+          "declaration": "const CardSources: z.ZodType<DocRefType[]>;",
+          "doc": "`sources[]` on a card and on a recurrence's `prototype`: any\n{@link DocRefType} except an organization.\n\n🔴 **Refused because an organization MERGE does not reach it** (api-cloudrun#978).\nThe merge repoints every reference to the loser that it looks for, and it\nlooks for none here: a recurrence's prototype has no key to find it by. Such a\ncard would keep pointing at a deleted node, or at a tombstone, without\nanything reporting it. Nothing writes one today: 0 stored cards or\nrecurrences carry an organization source, and the manager only copies a\ncard's existing `sources`. So the refinement closes a hole rather than\nbreaking a writer.\n\n⚠️ **Not a narrowing of `CFS_SOURCE_COLLECTIONS`.** That enum is shared with\nthreads, comments and movements, where an organization source is legal and\nthe merge does repoint it."
+        },
+        {
+          "kind": "variable",
+          "name": "CardSourcesInput",
+          "declaration": "const CardSourcesInput: z.ZodType<DocRefType[]>;",
+          "doc": "{@link CardSources} as a client sends it: a key a source does not know is dropped."
         },
         {
           "kind": "typeAlias",
@@ -14247,7 +14329,7 @@
         {
           "kind": "interface",
           "name": "CreateCardInputType",
-          "declaration": "interface CreateCardInputType {\n  uid?: string;\n  uid_list: string;\n  subject: string;\n  status?: CardStatus;\n  position?: number;\n  body?: CommentBodyJson | null;\n  body_text?: string;\n  dates?: CardDatesType;\n  all_day?: boolean;\n  destination?: DocDestinationEndpointType | null;\n  organization?: CardOrganizationType | null;\n  sources?: DocSourceType[];\n  uid_assignees?: string[];\n  locked?: CardLockKey[];\n}",
+          "declaration": "interface CreateCardInputType {\n  uid?: string;\n  uid_list: string;\n  subject: string;\n  status?: CardStatus;\n  position?: number;\n  body?: CommentBodyJson | null;\n  body_text?: string;\n  dates?: CardDatesType;\n  all_day?: boolean;\n  destination?: DocDestinationEndpointType | null;\n  organization?: CardOrganizationType | null;\n  sources?: DocRefType[];\n  uid_assignees?: string[];\n  locked?: CardLockKey[];\n}",
           "doc": "Input for POST /cards."
         },
         {
@@ -14259,7 +14341,7 @@
         {
           "kind": "interface",
           "name": "UpdateCardInputType",
-          "declaration": "interface UpdateCardInputType {\n  uid_list?: string;\n  status?: CardStatus;\n  position?: number;\n  subject?: string;\n  body?: CommentBodyJson | null;\n  body_text?: string;\n  dates?: CardDatesType;\n  all_day?: boolean;\n  destination?: DocDestinationEndpointType | null;\n  organization?: CardOrganizationType | null;\n  sources?: DocSourceType[];\n  uid_assignees?: string[];\n  version: number;\n}",
+          "declaration": "interface UpdateCardInputType {\n  uid_list?: string;\n  status?: CardStatus;\n  position?: number;\n  subject?: string;\n  body?: CommentBodyJson | null;\n  body_text?: string;\n  dates?: CardDatesType;\n  all_day?: boolean;\n  destination?: DocDestinationEndpointType | null;\n  organization?: CardOrganizationType | null;\n  sources?: DocRefType[];\n  uid_assignees?: string[];\n  version: number;\n}",
           "doc": "Input for PATCH /cards/:uid — all fields optional except version.\n\n🔴 **`locked` is deliberately ABSENT here while `CreateCardInputType` has it.\nA card's lock set is settable at birth and never afterwards, and the\nasymmetry is the point.** `locked[]` is a server-authored ACL, not user\ncontent: `buildEventCards` stamps `ORDER_CARD_LOCKED` on every order-derived\ncard so an operator cannot edit the subject, re-point the destination or\ndelete a card while its order still exists. Accepting `locked` on PATCH would\nlet anyone holding `cards.update` unlock their own card and then edit the very\nfield the lock protects — a one-request escalation past every one of those\nguards, including `\"card\"`, the sentinel that blocks DELETE and which\n`eventCardReconcile` treats as a load-bearing invariant.\n\nKeeping it on CREATE is not the same hole. A client can only create a\nhand-authored card, and choosing its own new card's locks harms nobody —\nthe worst case is an undeletable to-do of its own making. Order-derived cards\nare minted server-side at a derived id and never come through this input at\nall.\n\nSo: **to change a lock set, change the writer that stamps it.** There is no\nAPI path, by design. Decided 2026-09-04 (core#79), which was filed because\nthe asymmetry was silent rather than wrong."
         },
         {
@@ -18061,7 +18143,7 @@
         {
           "kind": "interface",
           "name": "RecurrencePrototypeType",
-          "declaration": "interface RecurrencePrototypeType {\n  subject: string;\n  body: CommentBodyJson | null;\n  body_text: string;\n  status: CardStatus;\n  destination: DocDestinationEndpointType | null;\n  sources: DocSourceType[];\n  uid_assignees: string[];\n  locked: CardLockKey[];\n}",
+          "declaration": "interface RecurrencePrototypeType {\n  subject: string;\n  body: CommentBodyJson | null;\n  body_text: string;\n  status: CardStatus;\n  destination: DocDestinationEndpointType | null;\n  sources: DocRefType[];\n  uid_assignees: string[];\n  locked: CardLockKey[];\n}",
           "doc": "The card prototype — fields that materialize verbatim into each instance\ncard unless per-instance `recurrence_overrides` pin them. Mirrors\n`CreateCardInputType` minus `uid_list`, `position`, and `date`\n(those live on the Recurrence root since they're series-level concerns)."
         },
         {
@@ -21942,7 +22024,7 @@
         {
           "kind": "interface",
           "name": "Thread",
-          "declaration": "interface Thread {\n  uid: string;\n  sources: DocSourceType[];\n  title: string | null;\n  last_message_at: FirestoreTimestampType | null;\n  last_message_preview: string;\n  comment_count: number;\n  version: number;\n  created_by: ActorRefType;\n  updated_by: ActorRefType;\n  created_at: FirestoreTimestampType;\n  updated_at: FirestoreTimestampType;\n}",
+          "declaration": "interface Thread {\n  uid: string;\n  sources: DocRefType[];\n  query_by_sources?: string[];\n  title: string | null;\n  last_message_at: FirestoreTimestampType | null;\n  last_message_preview: string;\n  comment_count: number;\n  version: number;\n  created_by: ActorRefType;\n  updated_by: ActorRefType;\n  created_at: FirestoreTimestampType;\n  updated_at: FirestoreTimestampType;\n}",
           "doc": "Thread Firestore document shape."
         },
         {
@@ -21972,7 +22054,7 @@
         {
           "kind": "interface",
           "name": "Comment",
-          "declaration": "interface Comment {\n  uid: string;\n  uid_thread: string;\n  sources: DocSourceType[];\n  body: CommentBodyJson;\n  body_text: string;\n  reactions: Record<string, Record<string, ActorRefType>>;\n  git?: CommentGitMirror;\n  version: number;\n  created_by: ActorRefType;\n  deleted_at: FirestoreTimestampType | null;\n  deleted_by: ActorRefType | null;\n  updated_by: ActorRefType;\n  created_at: FirestoreTimestampType;\n  updated_at: FirestoreTimestampType;\n}",
+          "declaration": "interface Comment {\n  uid: string;\n  uid_thread: string;\n  sources: DocRefType[];\n  query_by_sources?: string[];\n  body: CommentBodyJson;\n  body_text: string;\n  reactions: Record<string, Record<string, ActorRefType>>;\n  git?: CommentGitMirror;\n  version: number;\n  created_by: ActorRefType;\n  deleted_at: FirestoreTimestampType | null;\n  deleted_by: ActorRefType | null;\n  updated_by: ActorRefType;\n  created_at: FirestoreTimestampType;\n  updated_at: FirestoreTimestampType;\n}",
           "doc": "Comment Firestore document shape."
         },
         {
@@ -23967,7 +24049,7 @@
           "kind": "function",
           "name": "cardFilesRecord",
           "signature": "cardFilesRecord(card: Pick<Card, \"uid\" | \"sources\" | \"purchases\">): FileRootNode",
-          "doc": "The record a card's files hang from: an event card's fulfillment, a purchase\ncard's purchase, else the card itself. Decided by what the card was made\nfrom, not by its lock. Built new, because a stored source may carry a\n`label`, which a file's path refuses.",
+          "doc": "The record a card's files hang from: an event card's fulfillment, a purchase\ncard's purchase, else the card itself. Decided by what the card was made\nfrom, not by its lock.",
           "paramTags": [],
           "returnsTag": null
         },

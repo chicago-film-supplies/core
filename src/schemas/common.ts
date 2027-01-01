@@ -1064,12 +1064,11 @@ export const CfsSourceCollectionEnum: z.ZodType<CfsSourceCollectionType> = z.enu
 );
 
 /**
- * A `{collection, uid}` pointer to any Firestore document. Used polymorphically
- * by Thread, Comment, and Card to reference the source docs they belong to.
+ * A `{collection, uid}` pointer to any Firestore document, with an optional
+ * stored name. Used by movements, out-of-service records and credits, which are
+ * found by their `query_by_sources` strings.
  *
- * Lives here (not in thread.ts where it originated) because it's a shared
- * primitive — the "thread" prefix misled readers into thinking it was
- * thread-specific.
+ * Threads, comments and cards use {@link DocRefType}, which has no name.
  */
 export interface DocSourceType {
   collection: CfsSourceCollectionType;
@@ -1087,6 +1086,58 @@ export const DocSource: z.ZodType<DocSourceType> = z.strictObject({
   // that happen to collide: this is the human description of the source doc.
   label: z.string().max(200).nullable().optional().meta({ column: true, label: "Label" }),
 });
+
+/**
+ * A `{collection, uid}` pointer with **no name**: what a thread, comment or card
+ * belongs to (api-cloudrun#853, owner 2026-12-31).
+ *
+ * A name is looked up when it is read, never stored here. Most of these records
+ * can be renamed, and a stored name would reach every reader of the document,
+ * customers included, whether or not they may see the record it names.
+ *
+ * 🔴 **Do not add a field.** An `array-contains` lookup on `sources` compares the
+ * whole map, so one extra key hides the document from it. Measured on prod
+ * movements: the exact map matched 86, the same map without its `label` 0.
+ */
+export interface DocRefType {
+  collection: CfsSourceCollectionType;
+  uid: string;
+}
+
+const DocRefObject = z.strictObject({
+  collection: CfsSourceCollectionEnum.meta({ column: true, label: "Collection" }),
+  // Polymorphic, as `DocSource.uid`.
+  uid: AnyUid,
+});
+
+/** Zod schema for a stored {@link DocRefType}. */
+export const DocRef: z.ZodType<DocRefType> = DocRefObject;
+
+/** {@link DocRef} for an INPUT schema: a key it does not know, `label` included, is dropped. */
+export const DocRefInput: z.ZodType<DocRefType> = DocRefObject.strip();
+
+/** One pointer as a `query_by_sources` string: `<collection>:<uid>`. */
+export function docRefKey(ref: { collection: string; uid: string }): string {
+  return `${ref.collection}:${ref.uid}`;
+}
+
+/** The `query_by_sources` mirror of `sources`: each one's {@link docRefKey}, in order. */
+export function docRefKeys(sources: readonly { collection: string; uid: string }[]): string[] {
+  return sources.map(docRefKey);
+}
+
+/** Refuse a `query_by_sources` that is not {@link docRefKeys} of the document's own `sources`. */
+export function checkSourceKeys(
+  doc: { sources: readonly { collection: string; uid: string }[]; query_by_sources?: readonly string[] },
+  ctx: z.RefinementCtx,
+): void {
+  // Absent is legal only on a thread, comment or card, until the backfill has
+  // run (api-cloudrun#853). Every other carrier's schema requires the field.
+  if (doc.query_by_sources === undefined) return;
+  if (docRefKeys(doc.sources).join(" ") !== doc.query_by_sources.join(" ")) {
+    ctx.addIssue({ code: "custom", path: ["query_by_sources"], message: "query_by_sources must be <collection>:<uid> of each source, in order" });
+  }
+}
 
 /**
  * Generic uid + name reference used across many collections.
@@ -2468,10 +2519,7 @@ export function checkCreditRole(doc: CreditRoleCarrier, ctx: z.RefinementCtx): v
   if (doc.status !== derived) {
     ctx.addIssue({ code: "custom", path: ["status"], message: `a credit with this balance is ${derived}, not ${doc.status}` });
   }
-  const mirror = doc.sources.map((s) => `${s.collection}:${s.uid}`);
-  if (mirror.join(" ") !== doc.query_by_sources.join(" ")) {
-    ctx.addIssue({ code: "custom", path: ["query_by_sources"], message: "query_by_sources must be <collection>:<uid> of each source, in order" });
-  }
+  checkSourceKeys(doc, ctx);
 }
 
 /** One {@link PURCHASE_CREDIT_STATUSES} member. */

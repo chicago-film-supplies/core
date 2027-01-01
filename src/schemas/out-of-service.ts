@@ -80,6 +80,8 @@ import {
   type AddressType,
   ActorRef,
   type ActorRefType,
+  docRefKey,
+  docRefKeys,
   DocSource,
   type DocSourceType,
   FirestoreTimestamp,
@@ -389,7 +391,7 @@ export const FoundDuringInput: z.ZodType<FoundDuringType> = z.object({
 
 /** {@link OutOfService.query_by_found_during} for a pointer, or `null` for none. */
 export function foundDuringKey(found: FoundDuringType | null): string | null {
-  return found === null ? null : `${found.source.collection}:${found.source.uid}`;
+  return found === null ? null : docRefKey(found.source);
 }
 
 /** An out-of-service record tracking inventory removed from active service. */
@@ -840,7 +842,7 @@ export const CreateOutOfServiceInput: z.ZodType<CreateOutOfServiceInputType> = z
       ctx.addIssue({ code: "custom", path: ["path_source_item"], message: "path_source_item names the order row a booking-sourced record is raised from, so it is sent with a bookings source" });
     } else {
       // The stored record's refine, made at the door so a stray row is a 400.
-      const issue = recordRowIssue(t.path_source_item, (t.sources ?? []).map((src) => `${src.collection}:${src.uid}`));
+      const issue = recordRowIssue(t.path_source_item, docRefKeys(t.sources ?? []));
       if (issue !== null) ctx.addIssue({ code: "custom", path: ["path_source_item"], message: issue });
     }
   }

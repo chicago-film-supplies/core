@@ -98,6 +98,7 @@ export const FULFILLMENT_TO_CARDS_FIELDS: CollectionRule["fields"] = [
     target: ["sources"],
     transform: "[{collection:'fulfillments', uid}] — the fulfillment shares its order's id",
   },
+  { source: ["uid"], target: ["query_by_sources"], transform: "`docRefKeys` of the stored `sources`" },
   {
     source: ["status"],
     target: ["status"],

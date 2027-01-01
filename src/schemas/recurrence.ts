@@ -42,7 +42,7 @@ import { FirestoreId, ListId } from "./_uid.ts";
 import {
   ActorRef,
   type ActorRefType,
-  type DocSourceType,
+  type DocRefType,
   type FirestoreTimestampType,
   TimestampFields,
 } from "./common.ts";
@@ -51,6 +51,7 @@ import {
   CardLockKeyEnum,
   type CardLockKey,
   CardSources,
+  CardSourcesInput,
   CardStatusEnum,
   type CardStatus,
 } from "./card.ts";
@@ -149,7 +150,7 @@ export interface RecurrencePrototypeType {
   /** Default status for newly materialized instance cards. */
   status: CardStatus;
   destination: DocDestinationEndpointType | null;
-  sources: DocSourceType[];
+  sources: DocRefType[];
   uid_assignees: string[];
   /**
    * Lock set applied to every materialized instance card. Order-event
@@ -275,7 +276,7 @@ export interface CreateRecurrenceInputType {
     body_text?: string;
     status?: CardStatus;
     destination?: DocDestinationEndpointType | null;
-    sources?: DocSourceType[];
+    sources?: DocRefType[];
     uid_assignees?: string[];
     locked?: CardLockKey[];
   };
@@ -297,7 +298,7 @@ export const CreateRecurrenceInput: z.ZodType<CreateRecurrenceInputType> = z
       body_text: z.string().max(20000).meta({ pii: "mask" }).optional(),
       status: CardStatusEnum.optional(),
       destination: DocDestinationEndpointInput.nullable().optional(),
-      sources: CardSources.optional(),
+      sources: CardSourcesInput.optional(),
       uid_assignees: z.array(FirestoreId).optional(),
       locked: z.array(CardLockKeyEnum).optional(),
     }),
@@ -321,7 +322,7 @@ export interface UpdateRecurrenceInputType {
     body_text?: string;
     status?: CardStatus;
     destination?: DocDestinationEndpointType | null;
-    sources?: DocSourceType[];
+    sources?: DocRefType[];
     uid_assignees?: string[];
     locked?: CardLockKey[];
   };
@@ -343,7 +344,7 @@ export const UpdateRecurrenceInput: z.ZodType<UpdateRecurrenceInputType> = z
       body_text: z.string().max(20000).meta({ pii: "mask" }).optional(),
       status: CardStatusEnum.optional(),
       destination: DocDestinationEndpointInput.nullable().optional(),
-      sources: CardSources.optional(),
+      sources: CardSourcesInput.optional(),
       uid_assignees: z.array(FirestoreId).optional(),
       locked: z.array(CardLockKeyEnum).optional(),
     }).optional(),

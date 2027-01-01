@@ -93,6 +93,7 @@ const createCardRules: CollectionRule[] = [
         target: ["sources"],
         transform: "extra sources appended (e.g. [{collection:'orders', uid}])",
       },
+      { source: ["sources"], target: ["query_by_sources"], transform: "`docRefKeys` of the stored `sources`" },
       {
         source: [],
         target: ["created_by"],
@@ -152,6 +153,7 @@ const deleteCardRules: CollectionRule[] = [
         target: ["sources"],
         transform: "remove {collection:'cards', uid} from thread.sources[]",
       },
+      { source: [], target: ["query_by_sources"], transform: "`docRefKeys` of the stored `sources`" },
     ],
   },
   {

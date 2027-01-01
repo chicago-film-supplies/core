@@ -299,8 +299,7 @@ export { isEventCard, isPurchaseCard };
 /**
  * The record a card's files hang from: an event card's fulfillment, a purchase
  * card's purchase, else the card itself. Decided by what the card was made
- * from, not by its lock. Built new, because a stored source may carry a
- * `label`, which a file's path refuses.
+ * from, not by its lock.
  */
 export function cardFilesRecord(card: Pick<Card, "uid" | "sources" | "purchases">): FileRootNode {
   const collection = isEventCard(card) ? "fulfillments" : isPurchaseCard(card) ? "purchases" : null;

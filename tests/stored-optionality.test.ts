@@ -157,8 +157,6 @@ const NULLABLE_OPTIONAL: ReadonlyMap<string, Reason> = new Map([
   //    array of maps, so the ONE key-presence oracle does not reach these. They
   //    need a paged instrument before they can even be measured, let alone
   //    tightened. (`sources[].label` is `DocSource.label`, also api-cloudrun#853.)
-  ["cards.sources[].label", "array-member-uncensusable"],
-  ["comments.sources[].label", "array-member-uncensusable"],
   ["credit-notes.sources[].label", "array-member-uncensusable"],
   ["fulfillments.destinations[].collection.address.address_coordinates", "array-member-uncensusable"],
   ["fulfillments.destinations[].collection.address.user_coordinates", "array-member-uncensusable"],
@@ -202,8 +200,6 @@ const NULLABLE_OPTIONAL: ReadonlyMap<string, Reason> = new Map([
   ["out-of-service.stores[].locations[].max", "array-member-uncensusable"],
   ["products.component_of[].price.replacement_cents", "array-member-uncensusable"],
   ["products.components[].price.replacement_cents", "array-member-uncensusable"],
-  ["recurrences.prototype.sources[].label", "array-member-uncensusable"],
-  ["threads.sources[].label", "array-member-uncensusable"],
   ["transactions.lines[].location.from.label", "array-member-uncensusable"],
   ["transactions.lines[].location.to.label", "array-member-uncensusable"],
   ["transactions.sources[].label", "array-member-uncensusable"],

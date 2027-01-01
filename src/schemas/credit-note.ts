@@ -44,6 +44,7 @@ import {
   checkLinePrice,
   DOC_LINE_ITEM_TYPES,
   type DocLineItemTypeType,
+  docRefKeys,
   DocSource,
   type DocSourceType,
   ExchangedForList,
@@ -758,7 +759,7 @@ export function deriveCreditNoteSources(
     ...orders.map((uid) => ({ collection: "orders" as const, uid })),
     ...invoiceUids.filter((uid) => byUid.has(uid)).map((uid) => ({ collection: "invoices" as const, uid })),
   ];
-  return { sources, query_by_sources: sources.map((s) => `${s.collection}:${s.uid}`) };
+  return { sources, query_by_sources: docRefKeys(sources) };
 }
 
 function checkCreditNote(cn: CreditNote, ctx: z.RefinementCtx): void {

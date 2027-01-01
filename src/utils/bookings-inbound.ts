@@ -13,6 +13,7 @@
  */
 import type { InitiatorLineCustody } from "./journal.ts";
 import {
+  docRefKey,
   emptyBookingBreakdown,
   type InboundBookingActionType,
   CUSTODY_TRANSITIONS,
@@ -503,8 +504,7 @@ export function planOwnerChange(args: {
   if (record.units !== null) return refuse("its units are named by number, and the purchase holding the number hired it.");
   if (isReceivedDamagedRecord(record)) return refuse("its units were received damaged, so they are on the purchase that brought them.");
   if (args.billed > 0) return refuse(`${args.billed} unit(s) of it are on a supplier's bill.`);
-  const keyOf = (s: { collection: string; uid: string }) => `${s.collection}:${s.uid}`;
-  const { outbound, inbound } = recordBookingSources(record.sources.map(keyOf));
+  const { outbound, inbound } = recordBookingSources(record.sources.map(docRefKey));
   if (inbound.length > 1) return refuse(`it names ${inbound.length} hires.`);
   const old = inbound.length === 1 ? inbound[0] : null;
   if (hire === null && old === null) return refuse("its units are already CFS's.");
@@ -539,7 +539,7 @@ export function planOwnerChange(args: {
 
   const purchaseOf = (bookingId: string): string => bookingId.split(":")[0];
   const gone = new Set(old === null ? [] : [`bookings:${old}`, `purchases:${purchaseOf(old)}`]);
-  const sources: DocSourceType[] = record.sources.filter((s) => !gone.has(keyOf(s)));
+  const sources: DocSourceType[] = record.sources.filter((s) => !gone.has(docRefKey(s)));
   if (hire !== null) {
     sources.push({ collection: "bookings", uid: hire.uid_booking }, { collection: "purchases", uid: purchaseOf(hire.uid_booking) });
   }
@@ -550,7 +550,7 @@ export function planOwnerChange(args: {
     steps,
     settles,
     sources,
-    query_by_sources: sources.map(keyOf),
+    query_by_sources: sources.map(docRefKey),
     // A row is the cause's: an order's stays, a receipt's is the hire's, and CFS's own has none.
     path_source_item: outbound.length > 0 ? record.path_source_item : hire === null ? null : [...hire.path_source_item],
   };

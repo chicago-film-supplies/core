@@ -174,6 +174,7 @@ const createRecurrenceRules: CollectionRule[] = [
       { source: ["prototype", "status"], target: ["status"] },
       { source: ["prototype", "destination"], target: ["destination"] },
       { source: ["prototype", "sources"], target: ["sources"] },
+      { source: ["prototype", "sources"], target: ["query_by_sources"], transform: "`docRefKeys` of the stored `sources`" },
       { source: ["prototype", "uid_assignees"], target: ["uid_assignees"] },
       { source: ["prototype", "locked"], target: ["locked"] },
       {
@@ -231,7 +232,7 @@ const materializeHorizonRules: CollectionRule[] = [
         source: ["prototype"],
         target: [],
         transform:
-          "prototype fields fanned identically to create-recurrence:fan-out-cards",
+          "prototype fields fanned identically to create-recurrence:fan-out-cards, `query_by_sources` derived included",
       },
     ],
   },

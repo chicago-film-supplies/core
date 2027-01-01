@@ -15,8 +15,9 @@ import { FirestoreId, ThreadId } from "./_uid.ts";
 import {
   ActorRef,
   type ActorRefType,
-  DocSource,
-  type DocSourceType,
+  checkSourceKeys,
+  DocRef,
+  type DocRefType,
   FirestoreTimestamp,
   type FirestoreTimestampType,
   TimestampFields,
@@ -65,7 +66,12 @@ export const CommentGitMirrorSchema: z.ZodType<CommentGitMirror> = z.strictObjec
 export interface Comment {
   uid: string;
   uid_thread: string;
-  sources: DocSourceType[];
+  sources: DocRefType[];
+  /**
+   * {@link docRefKeys} of `sources`: what a lookup by source queries. Optional
+   * until every stored document carries it (api-cloudrun#853).
+   */
+  query_by_sources?: string[];
   body: CommentBodyJson;
   body_text: string;
   reactions: Record<string, Record<string, ActorRefType>>;
@@ -84,7 +90,8 @@ export interface Comment {
 export const CommentSchema: z.ZodType<Comment> = z.strictObject({
   uid: FirestoreId,
   uid_thread: ThreadId,
-  sources: z.array(DocSource).min(1),
+  sources: z.array(DocRef).min(1),
+  query_by_sources: z.array(z.string()).optional(),
   body: CommentBody,
   // Required (no `.default("")`): the Typesense config declares it so, and a
   // `.default()` never materializes on a write — see the note in `product.ts`.
@@ -97,7 +104,7 @@ export const CommentSchema: z.ZodType<Comment> = z.strictObject({
   deleted_by: ActorRef.nullable(),
   updated_by: ActorRef.meta({ column: true, label: "Updated By" }),
   ...TimestampFields,
-}).superRefine((doc, ctx) => {
+}).superRefine(checkSourceKeys).superRefine((doc, ctx) => {
   // GitHub-mirror metadata is only meaningful on template branch/family
   // comments — keep it from leaking onto order/contact/etc. comments.
   if (doc.git) {

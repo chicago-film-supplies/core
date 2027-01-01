@@ -181,6 +181,7 @@ const renameRoleRules: CollectionRule[] = [
     "the role's thread names the new role and no longer the old",
     [
       { source: ["name"], target: ["sources", "uid"] },
+      { source: ["name"], target: ["query_by_sources"], transform: "`docRefKeys` of the stored `sources`" },
       { source: [], target: ["version"], transform: "incremented" },
     ],
   ),
@@ -189,7 +190,10 @@ const renameRoleRules: CollectionRule[] = [
     "comments",
     "A comment carries a copy of its thread's `sources`, so the comments of those threads are re-pointed with them.",
     "a comment in the role's thread names the new role",
-    [{ source: ["name"], target: ["sources", "uid"] }],
+    [
+      { source: ["name"], target: ["sources", "uid"] },
+      { source: ["name"], target: ["query_by_sources"], transform: "`docRefKeys` of the stored `sources`" },
+    ],
   ),
 ];
 

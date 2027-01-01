@@ -306,7 +306,7 @@ const updateLocationRules: CollectionRule[] = [
       kind: "audit",
       ref: "api-cloudrun/scripts/audit-denorm-freshness.ts",
       clause:
-        "row `transactions←locations` — every line endpoint naming a location whose `label` is PRESENT vs locations/{uid}.name. An endpoint with no label was written before the writer stamped one; it is counted out of scope and never fails (the journal rebuild, api-cloudrun#1088, stamps them all)",
+        "row `transactions←locations` — every line endpoint naming a location its `label` vs locations/{uid}.name. An endpoint with no label fails too: every stored movement carries one since 2027-01-01, and a save without it is refused",
       gates: true,
     }],
     fields: [

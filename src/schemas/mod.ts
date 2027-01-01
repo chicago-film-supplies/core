@@ -607,6 +607,10 @@ export {
 export {
   Address,
   Coordinates,
+  docRefKey,
+  docRefKeys,
+  DocRef,
+  DocRefInput,
   DocSource,
   Email,
   normalizeEmail,
@@ -731,6 +735,7 @@ export {
   type SupplierSnapshotType,
   type CfsSourceCollectionType,
   type CoordinatesType,
+  type DocRefType,
   type DocSourceType,
   type FirestoreTimestampType,
   type FirestoreTimestampValue,

@@ -129,6 +129,7 @@ import {
   checkDueDate,
   checkDueDateInput,
   checkZeroPricedComponents,
+  docRefKeys,
   DocSource,
   type DocSourceType,
   FirestoreTimestamp,
@@ -1106,7 +1107,7 @@ export function derivePurchaseCreditSources(
     { collection: "purchases", uid: uidPurchase },
     ...bills.map((uid) => ({ collection: "purchase-bills" as const, uid })),
   ];
-  return { sources, query_by_sources: sources.map((s) => `${s.collection}:${s.uid}`) };
+  return { sources, query_by_sources: docRefKeys(sources) };
 }
 
 function checkPurchaseCredit(c: PurchaseCredit, ctx: z.RefinementCtx): void {

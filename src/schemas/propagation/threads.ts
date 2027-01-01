@@ -123,6 +123,7 @@ function cowriteRulesFor(
           target: ["sources", "collection"],
           transform: `literal "${collection}"`,
         },
+        { source: [], target: ["query_by_sources"], transform: "`docRefKeys` of the stored `sources`" },
         {
           source: [],
           target: ["created_by"],
@@ -260,7 +261,7 @@ const createCommentRules: CollectionRule[] = [
     target: "comments",
     mode: "embed",
     invariant:
-      "Comments carry a denormalized copy of the parent thread's sources so they can be queried by source doc without a thread join (for Typesense and direct Firestore queries)",
+      "Comments carry a denormalized copy of the parent thread's sources and its `query_by_sources` keys, so they can be queried by source doc without a thread join",
     transaction: "create-comment",
     enforced_by: [{
       kind: "audit",
@@ -275,6 +276,7 @@ const createCommentRules: CollectionRule[] = [
         target: ["sources"],
         transform: "full copy of thread.sources[] — {collection, uid} entries",
       },
+      { source: ["sources"], target: ["query_by_sources"], transform: "`docRefKeys` of the stored `sources`" },
     ],
   },
   {
@@ -399,6 +401,7 @@ const mergeThreadRules: CollectionRule[] = [
     fields: [
       { source: ["uid"], target: ["uid_thread"], transform: "the SURVIVOR's thread uid" },
       { source: ["sources"], target: ["sources"], transform: "the SURVIVOR thread's sources" },
+      { source: ["sources"], target: ["query_by_sources"], transform: "`docRefKeys` of the stored `sources`" },
     ],
   },
   {
@@ -428,6 +431,7 @@ const mergeThreadRules: CollectionRule[] = [
     fields: [
       { source: ["uid"], target: ["uid_thread"], transform: "the SURVIVOR's thread uid" },
       { source: ["sources"], target: ["sources"], transform: "the SURVIVOR thread's sources" },
+      { source: ["sources"], target: ["query_by_sources"], transform: "`docRefKeys` of the stored `sources`" },
     ],
   },
 ];

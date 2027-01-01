@@ -120,6 +120,7 @@ const createTemplateRules: CollectionRule[] = [
         target: ["sources", "collection"],
         transform: `literal "templates"`,
       },
+      { source: [], target: ["query_by_sources"], transform: "`docRefKeys` of the stored `sources`" },
       {
         source: [],
         target: ["created_by"],
@@ -226,6 +227,7 @@ const manageDraftRules: CollectionRule[] = [
         transform:
           `literal "templates-versions", then the family as sources[1]`,
       },
+      { source: [], target: ["query_by_sources"], transform: "`docRefKeys` of the stored `sources`" },
       {
         source: [],
         target: ["created_by"],

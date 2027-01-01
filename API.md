@@ -2129,7 +2129,8 @@ interface Card {
   date_fs: FirestoreTimestampType | null;
   destination: DocDestinationEndpointType | null;
   organization: CardOrganizationType | null;
-  sources: DocSourceType[];
+  sources: DocRefType[];
+  query_by_sources?: string[];
   fulfillments?: CardFulfillmentsSourceType;
   purchases?: CardPurchasesSourceType;
   uid_assignees: string[];
@@ -2389,12 +2390,11 @@ const CardSchema: z.ZodType<Card>;
 ### `CardSources`
 
 `sources[]` on a card and on a recurrence's `prototype`: any
-{@link DocSourceType} except an organization.
+{@link DocRefType} except an organization.
 
-🔴 **Refused because an organization MERGE cannot reach it** (api-cloudrun#978).
-The merge repoints every reference to the loser it can find. A `sources[]`
-entry is matched by `array-contains` on the WHOLE element, including the
-optional `label`, so a writer cannot find every card naming an org. Such a
+🔴 **Refused because an organization MERGE does not reach it** (api-cloudrun#978).
+The merge repoints every reference to the loser that it looks for, and it
+looks for none here: a recurrence's prototype has no key to find it by. Such a
 card would keep pointing at a deleted node, or at a tombstone, without
 anything reporting it. Nothing writes one today: 0 stored cards or
 recurrences carry an organization source, and the manager only copies a
@@ -2405,12 +2405,8 @@ breaking a writer.
 threads, comments and movements, where an organization source is legal and
 the merge does repoint it.
 
-⚠️ **A REFINE on a client-sent input, so the manager ships first**
-(`cfs-release-order`). It is safe in either order today only because no
-client sends one.
-
 ```ts
-const CardSources: z.ZodType<DocSourceType[]>;
+const CardSources: z.ZodType<DocRefType[]>;
 ```
 
 ### `CardStatus`
@@ -3018,7 +3014,8 @@ Comment Firestore document shape.
 interface Comment {
   uid: string;
   uid_thread: string;
-  sources: DocSourceType[];
+  sources: DocRefType[];
+  query_by_sources?: string[];
   body: CommentBodyJson;
   body_text: string;
   reactions: Record<string, Record<string, ActorRefType>>;
@@ -3398,7 +3395,7 @@ interface CreateCardInputType {
   all_day?: boolean;
   destination?: DocDestinationEndpointType | null;
   organization?: CardOrganizationType | null;
-  sources?: DocSourceType[];
+  sources?: DocRefType[];
   uid_assignees?: string[];
   locked?: CardLockKey[];
 }
@@ -5473,6 +5470,42 @@ Billable line item types stored in order/invoice documents (excludes destination
 type DocLineItemTypeType = indexedAccess;
 ```
 
+### `DocRef`
+
+Zod schema for a stored {@link DocRefType}.
+
+```ts
+const DocRef: z.ZodType<DocRefType>;
+```
+
+### `DocRefInput`
+
+{@link DocRef} for an INPUT schema: a key it does not know, `label` included, is dropped.
+
+```ts
+const DocRefInput: z.ZodType<DocRefType>;
+```
+
+### `DocRefType`
+
+A `{collection, uid}` pointer with **no name**: what a thread, comment or card
+belongs to (api-cloudrun#853, owner 2026-12-31).
+
+A name is looked up when it is read, never stored here. Most of these records
+can be renamed, and a stored name would reach every reader of the document,
+customers included, whether or not they may see the record it names.
+
+🔴 **Do not add a field.** An `array-contains` lookup on `sources` compares the
+whole map, so one extra key hides the document from it. Measured on prod
+movements: the exact map matched 86, the same map without its `label` 0.
+
+```ts
+interface DocRefType {
+  collection: CfsSourceCollectionType;
+  uid: string;
+}
+```
+
 ### `DocSource`
 
 Zod schema for a polymorphic doc reference.
@@ -5483,12 +5516,11 @@ const DocSource: z.ZodType<DocSourceType>;
 
 ### `DocSourceType`
 
-A `{collection, uid}` pointer to any Firestore document. Used polymorphically
-by Thread, Comment, and Card to reference the source docs they belong to.
+A `{collection, uid}` pointer to any Firestore document, with an optional
+stored name. Used by movements, out-of-service records and credits, which are
+found by their `query_by_sources` strings.
 
-Lives here (not in thread.ts where it originated) because it's a shared
-primitive — the "thread" prefix misled readers into thinking it was
-thread-specific.
+Threads, comments and cards use {@link DocRefType}, which has no name.
 
 ```ts
 interface DocSourceType {
@@ -15674,7 +15706,7 @@ interface RecurrencePrototypeType {
   body_text: string;
   status: CardStatus;
   destination: DocDestinationEndpointType | null;
-  sources: DocSourceType[];
+  sources: DocRefType[];
   uid_assignees: string[];
   locked: CardLockKey[];
 }
@@ -18690,7 +18722,8 @@ Thread Firestore document shape.
 ```ts
 interface Thread {
   uid: string;
-  sources: DocSourceType[];
+  sources: DocRefType[];
+  query_by_sources?: string[];
   title: string | null;
   last_message_at: FirestoreTimestampType | null;
   last_message_preview: string;
@@ -19681,7 +19714,7 @@ interface UpdateCardInputType {
   all_day?: boolean;
   destination?: DocDestinationEndpointType | null;
   organization?: CardOrganizationType | null;
-  sources?: DocSourceType[];
+  sources?: DocRefType[];
   uid_assignees?: string[];
   version: number;
 }
@@ -22031,6 +22064,14 @@ order and fulfillment and the exemption had nothing left to exempt. 0 stored
 documents used it in either project (measured 2026-09-28).
 
 A row with a non-string `uid` is skipped: the schema parse owns it.
+
+### `docRefKey(ref: typeLiteral): string`
+
+One pointer as a `query_by_sources` string: `<collection>:<uid>`.
+
+### `docRefKeys(sources: readonly typeLiteral[]): string[]`
+
+The `query_by_sources` mirror of `sources`: each one's {@link docRefKey}, in order.
 
 ### `duplicateAllocation(allocations: readonly MovementAllocationInputType[]): string | null`
 
@@ -24469,6 +24510,42 @@ Billable line item types stored in order/invoice documents (excludes destination
 type DocLineItemTypeType = indexedAccess;
 ```
 
+### `DocRef`
+
+Zod schema for a stored {@link DocRefType}.
+
+```ts
+const DocRef: z.ZodType<DocRefType>;
+```
+
+### `DocRefInput`
+
+{@link DocRef} for an INPUT schema: a key it does not know, `label` included, is dropped.
+
+```ts
+const DocRefInput: z.ZodType<DocRefType>;
+```
+
+### `DocRefType`
+
+A `{collection, uid}` pointer with **no name**: what a thread, comment or card
+belongs to (api-cloudrun#853, owner 2026-12-31).
+
+A name is looked up when it is read, never stored here. Most of these records
+can be renamed, and a stored name would reach every reader of the document,
+customers included, whether or not they may see the record it names.
+
+🔴 **Do not add a field.** An `array-contains` lookup on `sources` compares the
+whole map, so one extra key hides the document from it. Measured on prod
+movements: the exact map matched 86, the same map without its `label` 0.
+
+```ts
+interface DocRefType {
+  collection: CfsSourceCollectionType;
+  uid: string;
+}
+```
+
 ### `DocSource`
 
 Zod schema for a polymorphic doc reference.
@@ -24479,12 +24556,11 @@ const DocSource: z.ZodType<DocSourceType>;
 
 ### `DocSourceType`
 
-A `{collection, uid}` pointer to any Firestore document. Used polymorphically
-by Thread, Comment, and Card to reference the source docs they belong to.
+A `{collection, uid}` pointer to any Firestore document, with an optional
+stored name. Used by movements, out-of-service records and credits, which are
+found by their `query_by_sources` strings.
 
-Lives here (not in thread.ts where it originated) because it's a shared
-primitive — the "thread" prefix misled readers into thinking it was
-thread-specific.
+Threads, comments and cards use {@link DocRefType}, which has no name.
 
 ```ts
 interface DocSourceType {
@@ -26423,6 +26499,10 @@ formula's snapshot. An input names its formula ONE way, by the stored
 `price_formula` snapshot (only its `uid` is read): the `uid_price_formula`
 alias is retired (ruling 204 R3), so there is no second spelling to agree.
 
+### `checkSourceKeys(doc: typeLiteral, ctx: z.RefinementCtx): void`
+
+Refuse a `query_by_sources` that is not {@link docRefKeys} of the document's own `sources`.
+
 ### `checkZeroPricedAmount(item: ZeroPricedChargeLike, ctx: z.RefinementCtx): void`
 
 **Invariant (1) of the `zero_priced` campaign: a line flagged `zero_priced`
@@ -26507,6 +26587,14 @@ Joins `[first_name, middle_name, last_name]` with single spaces (missing
 parts are dropped, never produce empty padding) and appends ` (pronunciation)`
 when set. This is the single source of truth — every `name` field on a
 stored document and `ActorRef.name` is computed by passing through here.
+
+### `docRefKey(ref: typeLiteral): string`
+
+One pointer as a `query_by_sources` string: `<collection>:<uid>`.
+
+### `docRefKeys(sources: readonly typeLiteral[]): string[]`
+
+The `query_by_sources` mirror of `sources`: each one's {@link docRefKey}, in order.
 
 ### `exchangedForKey(entry: typeLiteral): string`
 
@@ -28310,7 +28398,8 @@ interface Card {
   date_fs: FirestoreTimestampType | null;
   destination: DocDestinationEndpointType | null;
   organization: CardOrganizationType | null;
-  sources: DocSourceType[];
+  sources: DocRefType[];
+  query_by_sources?: string[];
   fulfillments?: CardFulfillmentsSourceType;
   purchases?: CardPurchasesSourceType;
   uid_assignees: string[];
@@ -28549,12 +28638,11 @@ const CardSchema: z.ZodType<Card>;
 ### `CardSources`
 
 `sources[]` on a card and on a recurrence's `prototype`: any
-{@link DocSourceType} except an organization.
+{@link DocRefType} except an organization.
 
-🔴 **Refused because an organization MERGE cannot reach it** (api-cloudrun#978).
-The merge repoints every reference to the loser it can find. A `sources[]`
-entry is matched by `array-contains` on the WHOLE element, including the
-optional `label`, so a writer cannot find every card naming an org. Such a
+🔴 **Refused because an organization MERGE does not reach it** (api-cloudrun#978).
+The merge repoints every reference to the loser that it looks for, and it
+looks for none here: a recurrence's prototype has no key to find it by. Such a
 card would keep pointing at a deleted node, or at a tombstone, without
 anything reporting it. Nothing writes one today: 0 stored cards or
 recurrences carry an organization source, and the manager only copies a
@@ -28565,12 +28653,16 @@ breaking a writer.
 threads, comments and movements, where an organization source is legal and
 the merge does repoint it.
 
-⚠️ **A REFINE on a client-sent input, so the manager ships first**
-(`cfs-release-order`). It is safe in either order today only because no
-client sends one.
+```ts
+const CardSources: z.ZodType<DocRefType[]>;
+```
+
+### `CardSourcesInput`
+
+{@link CardSources} as a client sends it: a key a source does not know is dropped.
 
 ```ts
-const CardSources: z.ZodType<DocSourceType[]>;
+const CardSourcesInput: z.ZodType<DocRefType[]>;
 ```
 
 ### `CardStatus`
@@ -28614,7 +28706,7 @@ interface CreateCardInputType {
   all_day?: boolean;
   destination?: DocDestinationEndpointType | null;
   organization?: CardOrganizationType | null;
-  sources?: DocSourceType[];
+  sources?: DocRefType[];
   uid_assignees?: string[];
   locked?: CardLockKey[];
 }
@@ -28667,7 +28759,7 @@ interface UpdateCardInputType {
   all_day?: boolean;
   destination?: DocDestinationEndpointType | null;
   organization?: CardOrganizationType | null;
-  sources?: DocSourceType[];
+  sources?: DocRefType[];
   uid_assignees?: string[];
   version: number;
 }
@@ -36576,7 +36668,7 @@ interface RecurrencePrototypeType {
   body_text: string;
   status: CardStatus;
   destination: DocDestinationEndpointType | null;
-  sources: DocSourceType[];
+  sources: DocRefType[];
   uid_assignees: string[];
   locked: CardLockKey[];
 }
@@ -45179,7 +45271,8 @@ Thread Firestore document shape.
 ```ts
 interface Thread {
   uid: string;
-  sources: DocSourceType[];
+  sources: DocRefType[];
+  query_by_sources?: string[];
   title: string | null;
   last_message_at: FirestoreTimestampType | null;
   last_message_preview: string;
@@ -45229,7 +45322,8 @@ Comment Firestore document shape.
 interface Comment {
   uid: string;
   uid_thread: string;
-  sources: DocSourceType[];
+  sources: DocRefType[];
+  query_by_sources?: string[];
   body: CommentBodyJson;
   body_text: string;
   reactions: Record<string, Record<string, ActorRefType>>;
@@ -48766,8 +48860,7 @@ type PurchaseCardBooking = Pick<Booking, "uid" | "type" | "breakdown" | "quantit
 
 The record a card's files hang from: an event card's fulfillment, a purchase
 card's purchase, else the card itself. Decided by what the card was made
-from, not by its lock. Built new, because a stored source may carry a
-`label`, which a file's path refuses.
+from, not by its lock.
 
 ### `cardNextStatus(card: Pick<Card, "locked" | "status">): CardStatus | null`
 

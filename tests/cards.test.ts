@@ -268,10 +268,10 @@ Deno.test("parseEventCardUid — null for anything that is not an event card id"
 
 // ── cardFilesRecord ────────────────────────────────────────────────
 
-Deno.test("cardFilesRecord: an event card's files are its fulfillment's, without the source's label", () => {
+Deno.test("cardFilesRecord: an event card's files are its fulfillment's", () => {
   const card = {
     uid: "card1",
-    sources: [{ collection: "orders" as const, uid: "ord1" }, { collection: "fulfillments" as const, uid: "ful1", label: "1001" }],
+    sources: [{ collection: "orders" as const, uid: "ord1" }, { collection: "fulfillments" as const, uid: "ful1" }],
   };
   assertEquals(cardFilesRecord(card), { collection: "fulfillments", uid: "ful1" });
 });
@@ -279,7 +279,7 @@ Deno.test("cardFilesRecord: an event card's files are its fulfillment's, without
 Deno.test("cardFilesRecord: a purchase card's files are its purchase's", () => {
   const card = {
     uid: "card1",
-    sources: [{ collection: "purchases" as const, uid: "po1", label: "PO-212" }],
+    sources: [{ collection: "purchases" as const, uid: "po1" }],
     purchases: { number: 212, supplier: { uid: "sup1", name: "Baycom" } },
   };
   assertEquals(cardFilesRecord(card), { collection: "purchases", uid: "po1" });

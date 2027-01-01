@@ -7,7 +7,7 @@
  *
  * Cards belong to one `lists/{uid_list}` (routable bucket) and carry a
  * fractional `position` for drag-reorder. They reference any number of source
- * docs (`sources: DocSource[]`) to surface the card wherever the sources are
+ * docs (`sources: DocRef[]`, looked up by `query_by_sources`) to surface the card wherever the sources are
  * displayed (e.g. an event card on its parent order detail page). Every card
  * cowrites a default thread on creation so comments have a target.
  *
@@ -30,8 +30,10 @@ import { chicagoInstant } from "./_datetime.ts";
 import {
   ActorRef,
   type ActorRefType,
-  DocSource,
-  type DocSourceType,
+  checkSourceKeys,
+  DocRef,
+  DocRefInput,
+  type DocRefType,
   FirestoreTimestamp,
   type FirestoreTimestampType,
   OrgSnapshotCore,
@@ -173,14 +175,20 @@ export interface CardOrganizationType {
 /** Zod schema for CardOrganizationType. */
 export const CardOrganization: z.ZodType<CardOrganizationType> = z.strictObject(OrgSnapshotCore);
 
+const noOrganizationSource = (sources: readonly DocRefType[]): boolean =>
+  sources.every((s) => s.collection !== "organizations");
+const NO_ORGANIZATION_SOURCE = {
+  message:
+    "an organization cannot be a card or recurrence source — an organization merge does not repoint one (api-cloudrun#978); link the order or invoice instead",
+};
+
 /**
  * `sources[]` on a card and on a recurrence's `prototype`: any
- * {@link DocSourceType} except an organization.
+ * {@link DocRefType} except an organization.
  *
- * 🔴 **Refused because an organization MERGE cannot reach it** (api-cloudrun#978).
- * The merge repoints every reference to the loser it can find. A `sources[]`
- * entry is matched by `array-contains` on the WHOLE element, including the
- * optional `label`, so a writer cannot find every card naming an org. Such a
+ * 🔴 **Refused because an organization MERGE does not reach it** (api-cloudrun#978).
+ * The merge repoints every reference to the loser that it looks for, and it
+ * looks for none here: a recurrence's prototype has no key to find it by. Such a
  * card would keep pointing at a deleted node, or at a tombstone, without
  * anything reporting it. Nothing writes one today: 0 stored cards or
  * recurrences carry an organization source, and the manager only copies a
@@ -190,18 +198,13 @@ export const CardOrganization: z.ZodType<CardOrganizationType> = z.strictObject(
  * ⚠️ **Not a narrowing of `CFS_SOURCE_COLLECTIONS`.** That enum is shared with
  * threads, comments and movements, where an organization source is legal and
  * the merge does repoint it.
- *
- * ⚠️ **A REFINE on a client-sent input, so the manager ships first**
- * (`cfs-release-order`). It is safe in either order today only because no
- * client sends one.
  */
-export const CardSources: z.ZodType<DocSourceType[]> = z.array(DocSource).refine(
-  (sources) => sources.every((s) => s.collection !== "organizations"),
-  {
-    message:
-      "an organization cannot be a card or recurrence source — an organization merge cannot find it to repoint it (api-cloudrun#978); link the order or invoice instead",
-  },
-);
+export const CardSources: z.ZodType<DocRefType[]> = z.array(DocRef)
+  .refine(noOrganizationSource, NO_ORGANIZATION_SOURCE);
+
+/** {@link CardSources} as a client sends it: a key a source does not know is dropped. */
+export const CardSourcesInput: z.ZodType<DocRefType[]> = z.array(DocRefInput)
+  .refine(noOrganizationSource, NO_ORGANIZATION_SOURCE);
 
 // ── Source payloads ─────────────────────────────────────────────────
 
@@ -324,7 +327,12 @@ export interface Card {
   date_fs: FirestoreTimestampType | null;
   destination: DocDestinationEndpointType | null;
   organization: CardOrganizationType | null;
-  sources: DocSourceType[];
+  sources: DocRefType[];
+  /**
+   * {@link docRefKeys} of `sources`: what a lookup by source queries. Optional
+   * until every stored document carries it (api-cloudrun#853).
+   */
+  query_by_sources?: string[];
   /** The `fulfillments` source payload — present iff `sources` names a fulfillment. See {@link CardFulfillmentsSource}. */
   fulfillments?: CardFulfillmentsSourceType;
   /**
@@ -550,6 +558,7 @@ export const CardSchema: z.ZodType<Card> = z.strictObject({
   // ⚠️ The witness is gone by design — that repair is why this line can exist.
   organization: CardOrganization.nullable().meta({ label: "Organization" }),
   sources: CardSources.meta({ label: "Source" }),
+  query_by_sources: z.array(z.string()).optional(),
   // ABSENT rather than null off an event card, by rule — see
   // `CardFulfillmentsSource`. Required ON an event card by `checkEventCard`.
   fulfillments: CardFulfillmentsSource.optional(),
@@ -572,7 +581,7 @@ export const CardSchema: z.ZodType<Card> = z.strictObject({
   created_by: ActorRef.meta({ column: true, label: "Created By" }),
   updated_by: ActorRef.meta({ column: true, label: "Updated By" }),
   ...TimestampFields,
-}).superRefine(checkEventCard).superRefine(checkPurchaseCard).meta({
+}).superRefine(checkSourceKeys).superRefine(checkEventCard).superRefine(checkPurchaseCard).meta({
   title: "Card",
   collection: "cards",
   displayDefaults: {
@@ -608,7 +617,7 @@ export interface CreateCardInputType {
   all_day?: boolean;
   destination?: DocDestinationEndpointType | null;
   organization?: CardOrganizationType | null;
-  sources?: DocSourceType[];
+  sources?: DocRefType[];
   uid_assignees?: string[];
   locked?: CardLockKey[];
 }
@@ -626,7 +635,7 @@ export const CreateCardInput: z.ZodType<CreateCardInputType> = z.object({
   all_day: z.boolean().optional(),
   destination: DocDestinationEndpointInput.nullable().optional(),
   organization: CardOrganization.nullable().optional(),
-  sources: CardSources.optional(),
+  sources: CardSourcesInput.optional(),
   uid_assignees: z.array(FirestoreId).optional(),
   locked: z.array(CardLockKeyEnum).optional(),
 });
@@ -666,7 +675,7 @@ export interface UpdateCardInputType {
   all_day?: boolean;
   destination?: DocDestinationEndpointType | null;
   organization?: CardOrganizationType | null;
-  sources?: DocSourceType[];
+  sources?: DocRefType[];
   uid_assignees?: string[];
   version: number;
 }
@@ -687,7 +696,7 @@ export const UpdateCardInput: z.ZodType<UpdateCardInputType> = z.object({
   all_day: z.boolean().optional(),
   destination: DocDestinationEndpointInput.nullable().optional(),
   organization: CardOrganization.nullable().optional(),
-  sources: CardSources.optional(),
+  sources: CardSourcesInput.optional(),
   uid_assignees: z.array(FirestoreId).optional(),
   version: z.int().min(0),
 });
