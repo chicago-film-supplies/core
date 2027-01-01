@@ -131,6 +131,7 @@ Deno.test("billingFoldCoverage — a quantity entry is built only in documentDif
   const hits = await grepSrc(QUANTITY_LITERAL_RE);
   const span = functionSpan(await readSrc("utils/documentDiff.ts"), "entryOf");
   assertEquals(span !== null, true, "`entryOf` is gone from utils/documentDiff.ts, so this arm checks nothing: re-point it.");
+  // deno-lint-ignore cfs/no-datetime-text-order -- line numbers
   const outside = hits.filter((h) => !(h.file === "src/utils/documentDiff.ts" && h.line > span!.start && h.line < span!.end));
   assertEquals(
     show(outside),

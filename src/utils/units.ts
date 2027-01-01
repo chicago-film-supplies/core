@@ -279,6 +279,7 @@ export function suggestUnits(available: Iterable<number>, count: number): number
   }
   chosen.sort((a, b) => a.start - b.start);
   const picked: number[] = [];
+  // deno-lint-ignore cfs/no-datetime-text-order -- unit numbers
   for (const r of chosen) for (let n = r.start; n <= r.end; n++) picked.push(n);
   return picked.slice(0, count);
 }

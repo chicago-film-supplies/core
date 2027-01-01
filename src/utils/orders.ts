@@ -4046,12 +4046,14 @@ export function mergeLegBack<T extends LegMergeItem>(
 
   const out: T[] = [];
   for (let i = 0; i < items.length; i++) {
+    // deno-lint-ignore cfs/no-datetime-text-order -- row indexes
     if (i > b.start && i < b.end) continue;
     if (i === b.start) continue;
     if (i === a.start) {
       out.push(items[i], ...aRows);
       continue;
     }
+    // deno-lint-ignore cfs/no-datetime-text-order -- row indexes
     if (i > a.start && i < a.end) continue;
     out.push(items[i]);
   }

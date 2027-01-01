@@ -136,6 +136,7 @@ export type CreateHolidayDefinitionInputType =
 const DAYS_EVERY_YEAR = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
 
 /** A day past the month's end would land in the next month, silently: "February 30" is March 2. */
+// deno-lint-ignore cfs/no-datetime-text-order -- a day of the month
 const dayFallsInMonth = (h: { month: number; date: number }) => h.date <= DAYS_EVERY_YEAR[h.month - 1];
 const DAY_NOT_IN_MONTH = { path: ["date"], message: "That month does not have this day every year" };
 

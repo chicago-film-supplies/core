@@ -144,6 +144,9 @@ export function orderDueAt(order: PickSheetOrder): string | null {
   let earliest: string | null = null;
   for (const leg of order.destinations) {
     if (leg.due_at === null) continue;
+    // ⚠️ Text order on purpose: the API's page cursor (`api-cloudrun/src/lib/pickSheetFold.ts`)
+    // compares this same text, and a sheet sorted any other way would skip or repeat orders.
+    // deno-lint-ignore cfs/no-datetime-text-order -- must agree with the page cursor
     if (earliest === null || leg.due_at < earliest) earliest = leg.due_at;
   }
   return earliest;
