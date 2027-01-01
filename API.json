@@ -7659,7 +7659,7 @@
         {
           "kind": "variable",
           "name": "SIGN_IN_FIRST_STEPS",
-          "declaration": "const SIGN_IN_FIRST_STEPS: \"password\" | \"invite\"[];",
+          "declaration": "const SIGN_IN_FIRST_STEPS: \"password\" | \"invite\" | \"setup_code\"[];",
           "doc": "Every {@link SignInFirstStep}."
         },
         {
@@ -8026,7 +8026,7 @@
           "kind": "typeAlias",
           "name": "SignInFirstStep",
           "declaration": "type SignInFirstStep = indexedAccess;",
-          "doc": "How a half-finished sign-in was begun. An `invite` just made the account, so\nits person may set up a first factor without a code from an admin."
+          "doc": "What a half-finished sign-in has proved so far. After a `password`, setting up a\nfirst factor needs a code from an admin, and `setup_code` says that one was right.\nAn `invite` just made the account, so its person needs no code."
         },
         {
           "kind": "variable",
@@ -13479,7 +13479,7 @@
         {
           "kind": "variable",
           "name": "SIGN_IN_FIRST_STEPS",
-          "declaration": "const SIGN_IN_FIRST_STEPS: \"password\" | \"invite\"[];",
+          "declaration": "const SIGN_IN_FIRST_STEPS: \"password\" | \"invite\" | \"setup_code\"[];",
           "doc": "Every {@link SignInFirstStep}."
         },
         {
@@ -13504,7 +13504,7 @@
           "kind": "typeAlias",
           "name": "SignInFirstStep",
           "declaration": "type SignInFirstStep = indexedAccess;",
-          "doc": "How a half-finished sign-in was begun. An `invite` just made the account, so\nits person may set up a first factor without a code from an admin."
+          "doc": "What a half-finished sign-in has proved so far. After a `password`, setting up a\nfirst factor needs a code from an admin, and `setup_code` says that one was right.\nAn `invite` just made the account, so its person needs no code."
         },
         {
           "kind": "variable",

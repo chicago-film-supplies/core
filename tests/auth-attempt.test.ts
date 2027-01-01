@@ -123,7 +123,8 @@ Deno.test("AuthAttemptSchema: an identity check names one known action", () => {
 Deno.test("AuthAttemptSchema: a half-finished sign-in says who, how it began, and what may finish it", () => {
   const signIn: SignInAttempt = { ...base, kind: "sign_in", first_step: "password", methods: ["totp", "recovery_code", "passkey"] };
   const noFactor: SignInAttempt = { ...signIn, first_step: "invite", methods: [] };
-  for (const doc of [signIn, noFactor]) assertEquals(AuthAttemptSchema.parse(doc), doc);
+  const proved: SignInAttempt = { ...noFactor, first_step: "setup_code" };
+  for (const doc of [signIn, noFactor, proved]) assertEquals(AuthAttemptSchema.parse(doc), doc);
   refusedAt({ ...signIn, user_id: null }, "user_id");
   refusedAt({ ...signIn, first_step: "passkey" }, "first_step");
   refusedAt({ ...signIn, methods: ["totp", "totp"] }, "methods");

@@ -16288,7 +16288,7 @@ const SIDE_OF_COLLECTION: Readonly<Record<SidedCollection, Side>>;
 Every {@link SignInFirstStep}.
 
 ```ts
-const SIGN_IN_FIRST_STEPS: "password" | "invite"[];
+const SIGN_IN_FIRST_STEPS: "password" | "invite" | "setup_code"[];
 ```
 
 ### `STATEMENT_FORMATS`
@@ -16980,8 +16980,9 @@ interface SignInAttempt {
 
 ### `SignInFirstStep`
 
-How a half-finished sign-in was begun. An `invite` just made the account, so
-its person may set up a first factor without a code from an admin.
+What a half-finished sign-in has proved so far. After a `password`, setting up a
+first factor needs a code from an admin, and `setup_code` says that one was right.
+An `invite` just made the account, so its person needs no code.
 
 ```ts
 type SignInFirstStep = indexedAccess;
@@ -26933,7 +26934,7 @@ const SECOND_FACTOR_KINDS: "totp" | "recovery_code" | "passkey"[];
 Every {@link SignInFirstStep}.
 
 ```ts
-const SIGN_IN_FIRST_STEPS: "password" | "invite"[];
+const SIGN_IN_FIRST_STEPS: "password" | "invite" | "setup_code"[];
 ```
 
 ### `SecondFactorKind`
@@ -26968,8 +26969,9 @@ interface SignInAttempt {
 
 ### `SignInFirstStep`
 
-How a half-finished sign-in was begun. An `invite` just made the account, so
-its person may set up a first factor without a code from an admin.
+What a half-finished sign-in has proved so far. After a `password`, setting up a
+first factor needs a code from an admin, and `setup_code` says that one was right.
+An `invite` just made the account, so its person needs no code.
 
 ```ts
 type SignInFirstStep = indexedAccess;

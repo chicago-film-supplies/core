@@ -52,11 +52,12 @@ export const PasskeyChallengePurposeEnum: z.ZodType<PasskeyChallengePurpose> = z
 export const SecondFactorKindEnum: z.ZodType<SecondFactorKind> = z.enum(SECOND_FACTOR_KINDS);
 
 /** Every {@link SignInFirstStep}. */
-export const SIGN_IN_FIRST_STEPS = ["password", "invite"] as const;
+export const SIGN_IN_FIRST_STEPS = ["password", "invite", "setup_code"] as const;
 
 /**
- * How a half-finished sign-in was begun. An `invite` just made the account, so
- * its person may set up a first factor without a code from an admin.
+ * What a half-finished sign-in has proved so far. After a `password`, setting up a
+ * first factor needs a code from an admin, and `setup_code` says that one was right.
+ * An `invite` just made the account, so its person needs no code.
  */
 export type SignInFirstStep = typeof SIGN_IN_FIRST_STEPS[number];
 
