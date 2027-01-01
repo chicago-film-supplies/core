@@ -101,7 +101,6 @@ const NULLABLE_OPTIONAL: ReadonlyMap<string, Reason> = new Map([
   ["credit-notes.destinations[].collection.address.user_coordinates", "array-member-uncensusable"],
   ["credit-notes.destinations[].delivery.address.address_coordinates", "array-member-uncensusable"],
   ["credit-notes.destinations[].delivery.address.user_coordinates", "array-member-uncensusable"],
-  ["credit-notes.destinations[].jurisdiction", "array-member-uncensusable"],
   // ── pending-census — measurable with `orderBy`, awaiting the both-environment
   //    census before any of them is tightened. The directly actionable set.
   ["bookings.destinations.collection.address.address_coordinates", "pending-census"],
@@ -165,12 +164,10 @@ const NULLABLE_OPTIONAL: ReadonlyMap<string, Reason> = new Map([
   ["fulfillments.destinations[].collection.address.user_coordinates", "array-member-uncensusable"],
   ["fulfillments.destinations[].delivery.address.address_coordinates", "array-member-uncensusable"],
   ["fulfillments.destinations[].delivery.address.user_coordinates", "array-member-uncensusable"],
-  ["fulfillments.destinations[].jurisdiction", "array-member-uncensusable"],
   ["invoices.destinations[].collection.address.address_coordinates", "array-member-uncensusable"],
   ["invoices.destinations[].collection.address.user_coordinates", "array-member-uncensusable"],
   ["invoices.destinations[].delivery.address.address_coordinates", "array-member-uncensusable"],
   ["invoices.destinations[].delivery.address.user_coordinates", "array-member-uncensusable"],
-  ["invoices.destinations[].jurisdiction", "array-member-uncensusable"],
   ["orders.destinations[].collection.address.address_coordinates", "array-member-uncensusable"],
   ["orders.destinations[].collection.address.user_coordinates", "array-member-uncensusable"],
   ["orders.destinations[].delivery.address.address_coordinates", "array-member-uncensusable"],
@@ -192,7 +189,6 @@ const NULLABLE_OPTIONAL: ReadonlyMap<string, Reason> = new Map([
   ["purchase-credits.destinations[].collection.address.user_coordinates", "array-member-uncensusable"],
   ["purchase-credits.destinations[].delivery.address.address_coordinates", "array-member-uncensusable"],
   ["purchase-credits.destinations[].delivery.address.user_coordinates", "array-member-uncensusable"],
-  ["orders.destinations[].jurisdiction", "array-member-uncensusable"],
   ["out-of-service.sources[].label", "array-member-uncensusable"],
   ["purchase-credits.sources[].label", "array-member-uncensusable"],
   // ── structurally-absent — ruling 204 Q2. Bills and supplier credits share ONE

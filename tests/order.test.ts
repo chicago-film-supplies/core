@@ -76,6 +76,8 @@ const validDestination = {
   // same "we deliver" hole the stored tightening closed.
   customer_collecting: false,
   customer_returning: false,
+  // And this since api-cloudrun#668: `null` is "no override", and omitting it is refused.
+  jurisdiction: null,
 };
 
 const validDocDestination = {
@@ -191,11 +193,8 @@ Deno.test("CreateOrderInput strips extra properties on destination endpoint", ()
     counterparty: { uid: "testorg1000000000000" },
     status: "draft",
     destinations: [{
-      dates: validDates,
+      ...validDestination,
       delivery: { uid: "testdest100000000000", bonus: true },
-      collection: { uid: "testdest200000000000" },
-      customer_collecting: false,
-      customer_returning: false,
     }],
   };
   const result = CreateOrderInput.safeParse(input);
@@ -211,11 +210,8 @@ Deno.test("CreateOrderInput accepts destination with null contact", () => {
     counterparty: { uid: "testorg1000000000000" },
     status: "draft",
     destinations: [{
-      dates: validDates,
+      ...validDestination,
       delivery: { uid: "testdest100000000000", contact: null },
-      collection: { uid: "testdest200000000000" },
-      customer_collecting: false,
-      customer_returning: false,
     }],
   };
   assertEquals(CreateOrderInput.safeParse(input).success, true);
@@ -227,42 +223,49 @@ Deno.test("CreateOrderInput accepts destination with complete contact", () => {
     counterparty: { uid: "testorg1000000000000" },
     status: "draft",
     destinations: [{
-      dates: validDates,
+      ...validDestination,
       delivery: { uid: "testdest100000000000", contact: { uid: "testcontact100000000", first_name: "Jane", last_name: "Doe", name: "Jane Doe", phones: ["+13125550100"] } },
-      collection: { uid: "testdest200000000000" },
-      customer_collecting: false,
-      customer_returning: false,
     }],
   };
   assertEquals(CreateOrderInput.safeParse(input).success, true);
 });
 
 Deno.test("CreateOrderInput rejects destination contact missing first_name", () => {
-  const input = {
+  const { first_name: _omitted, ...withoutFirstName } = {
+    uid: "testcontact100000000",
+    first_name: "Jane",
+    last_name: "Doe",
+    name: "Jane Doe",
+    phones: ["+13125550100"],
+  };
+  const result = CreateOrderInput.safeParse({
     uid: "testorder10000000000",
     counterparty: { uid: "testorg1000000000000" },
     status: "draft",
-    destinations: [{
-      dates: validDates,
-      delivery: { uid: "testdest100000000000", contact: { uid: "testcontact100000000" } },
-      collection: { uid: "testdest200000000000" },
-    }],
-  };
-  assertEquals(CreateOrderInput.safeParse(input).success, false);
+    destinations: [{ ...validDestination, delivery: { uid: "testdest100000000000", contact: withoutFirstName } }],
+  });
+  // The whole list: this case used to omit both customer flags too, so it passed
+  // without ever reaching the contact.
+  assertEquals(result.error?.issues.map((i) => i.path.join(".")), ["destinations.0.delivery.contact.first_name"]);
 });
 
 Deno.test("CreateOrderInput rejects destination contact missing uid", () => {
-  const input = {
+  const { uid: _omitted, ...withoutUid } = {
+    uid: "testcontact100000000",
+    first_name: "Jane",
+    last_name: "Doe",
+    name: "Jane Doe",
+    phones: ["+13125550100"],
+  };
+  const result = CreateOrderInput.safeParse({
     uid: "testorder10000000000",
     counterparty: { uid: "testorg1000000000000" },
     status: "draft",
-    destinations: [{
-      dates: validDates,
-      delivery: { uid: "testdest100000000000", contact: { name: "Jane" } },
-      collection: { uid: "testdest200000000000" },
-    }],
-  };
-  assertEquals(CreateOrderInput.safeParse(input).success, false);
+    destinations: [{ ...validDestination, delivery: { uid: "testdest100000000000", contact: withoutUid } }],
+  });
+  // The whole list: this case used to omit both customer flags too, so it passed
+  // without ever reaching the contact.
+  assertEquals(result.error?.issues.map((i) => i.path.join(".")), ["destinations.0.delivery.contact.uid"]);
 });
 
 Deno.test("CreateOrderInput accepts per-pair customer_collecting/returning", () => {
@@ -344,9 +347,9 @@ Deno.test("DocDestination REFUSES a pair that omits customer_collecting/returnin
     dates: validDocDates,
     delivery: { uid: null, address: null, instructions: null, contact: null },
     collection: { uid: null, address: null, instructions: null, contact: null },
-    // Stated for the same reason the dates above are: `exchange` is
-    // required-nullable, so omitting it would add a THIRD issue and the
+    // Both are required-nullable, so omitting one would add a THIRD issue and the
     // assertion below would pass for the wrong reason. The subject is the flags.
+    jurisdiction: null,
     exchange: null,
   };
   const refused = DocDestination.safeParse(withoutFlags);
@@ -900,58 +903,49 @@ Deno.test("OrderSchema validates destination with contact", () => {
       },
       customer_collecting: false,
       customer_returning: false,
+      jurisdiction: null,
       exchange: null,
     }],
   };
   assertEquals(OrderSchema.safeParse(doc).success, true);
 });
 
+/** A complete stored contact snapshot, so each case below is wrong in one place only. */
+const DOC_CONTACT = {
+  uid: "testcontact100000000",
+  first_name: "John",
+  middle_name: null,
+  last_name: "Doe",
+  pronunciation: null,
+  name: "John Doe",
+  phones: ["+13125550142"],
+};
+
 Deno.test("OrderSchema rejects doc destination contact missing name", () => {
-  const doc = {
+  const { name: _omitted, ...withoutName } = DOC_CONTACT;
+  const result = OrderSchema.safeParse({
     ...minimalDoc,
+    query_by_destinations: ["testdest100000000000"],
+    query_by_contacts: ["testcontact100000000"],
     destinations: [{
-      dates: validDocDates,
-      delivery: {
-        uid: "testdest100000000000",
-        address: null,
-        instructions: null,
-        contact: { uid: "testcontact100000000" },
-      },
-      collection: {
-        uid: null,
-        address: null,
-        instructions: null,
-        contact: null,
-      },
+      ...validDocDestination,
+      delivery: { uid: "testdest100000000000", address: null, instructions: null, contact: withoutName },
     }],
-  };
-  assertEquals(OrderSchema.safeParse(doc).success, false);
+  });
+  assertEquals(result.error?.issues.map((i) => i.path.join(".")), ["destinations.0.delivery.contact.name"]);
 });
 
 Deno.test("OrderSchema rejects doc destination contact with short phone", () => {
-  const doc = {
+  const result = OrderSchema.safeParse({
     ...minimalDoc,
+    query_by_destinations: ["testdest100000000000"],
+    query_by_contacts: ["testcontact100000000"],
     destinations: [{
-      dates: validDocDates,
-      delivery: {
-        uid: "testdest100000000000",
-        address: null,
-        instructions: null,
-        contact: {
-          uid: "testcontact100000000",
-          name: "John Doe",
-          phones: ["123"],
-        },
-      },
-      collection: {
-        uid: null,
-        address: null,
-        instructions: null,
-        contact: null,
-      },
+      ...validDocDestination,
+      delivery: { uid: "testdest100000000000", address: null, instructions: null, contact: { ...DOC_CONTACT, phones: ["123"] } },
     }],
-  };
-  assertEquals(OrderSchema.safeParse(doc).success, false);
+  });
+  assertEquals(result.error?.issues.map((i) => i.path.join(".")), ["destinations.0.delivery.contact.phones.0"]);
 });
 
 Deno.test("OrderSchema rejects reference over 255 chars", () => {

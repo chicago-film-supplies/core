@@ -1677,8 +1677,8 @@ const NO_DATES: OrderDatesType = {
   collection_start: null, collection_end: null,
   charge_windows: [],
 };
-// Both flags are required on the input pair since api-cloudrun#1154.
-const NO_FLAGS = { customer_collecting: false, customer_returning: false } as const;
+// Required on the input pair: both flags since api-cloudrun#1154, `jurisdiction` since api-cloudrun#668.
+const NO_FLAGS = { customer_collecting: false, customer_returning: false, jurisdiction: null } as const;
 
 Deno.test("isSameAsDeliveryDestination returns true when endpoints match", () => {
   const dest: DestinationType = {
@@ -1859,6 +1859,7 @@ Deno.test("getDestinationsLegend customer-collecting renders In Store Pickup / P
     collection: {},
     customer_collecting: true,
     customer_returning: false,
+    jurisdiction: null,
   };
   assertEquals(getDestinationsLegend([dest]), { start: "In Store Pickup", end: "Pickup" });
 });
@@ -1870,6 +1871,7 @@ Deno.test("getDestinationsLegend customer-returning renders Delivery / In Store 
     collection: {},
     customer_collecting: false,
     customer_returning: true,
+    jurisdiction: null,
   };
   assertEquals(getDestinationsLegend([dest]), { start: "Delivery", end: "In Store Return" });
 });
@@ -1881,6 +1883,7 @@ Deno.test("getDestinationsLegend dedupes identical pairs", () => {
     collection: {},
     customer_collecting: true,
     customer_returning: true,
+    jurisdiction: null,
   };
   assertEquals(getDestinationsLegend([dest, dest]), { start: "In Store Pickup", end: "In Store Return" });
 });
@@ -1892,6 +1895,7 @@ Deno.test("getDestinationsLegend joins mixed pairs with ' / '", () => {
     collection: {},
     customer_collecting: false,
     customer_returning: false,
+    jurisdiction: null,
   };
   const b: DestinationType = {
     dates: NO_DATES,
@@ -1899,6 +1903,7 @@ Deno.test("getDestinationsLegend joins mixed pairs with ' / '", () => {
     collection: {},
     customer_collecting: true,
     customer_returning: true,
+    jurisdiction: null,
   };
   assertEquals(getDestinationsLegend([a, b]), {
     start: "Delivery / In Store Pickup",
@@ -3900,17 +3905,18 @@ Deno.test("buildDestinationPairWithDivider: a null collection mints a null custo
   assertEquals(pair.customer_returning, null);
 });
 
-Deno.test("buildDestinationPairWithDivider: an unstated jurisdiction is ABSENT, not null", () => {
-  // One representation for "asserts nothing". `resolveJurisdiction` reads
-  // presence, so an explicit null would make a cleared claim and an unstated
-  // one two states that compare unequal.
+Deno.test("buildDestinationPairWithDivider: an unstated jurisdiction is NULL, never absent", () => {
+  // One representation for "no override", and it is `null`: the key is required
+  // on the stored pair and the input alike, so an absent one is refused
+  // (api-cloudrun#668). This asserted the opposite until then.
   const { pair } = buildDestinationPairWithDivider({
     name: "Fillmore",
     dates: docDates(),
     delivery: ENDPOINT_A,
     collection: ENDPOINT_B,
   });
-  assertEquals("jurisdiction" in pair, false);
+  assertEquals("jurisdiction" in pair, true, "the key is always written");
+  assertEquals(pair.jurisdiction, null);
 
   const stated = buildDestinationPairWithDivider({
     name: "Fillmore",

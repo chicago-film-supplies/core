@@ -90,7 +90,8 @@ const validDestination = {
   // where the flags are required.
   customer_collecting: false,
   customer_returning: false,
-  // Required-nullable on the stored pair: `null` is an ordinary leg.
+  // Both required-nullable on the stored pair: no override, an ordinary leg.
+  jurisdiction: null,
   exchange: null,
 };
 

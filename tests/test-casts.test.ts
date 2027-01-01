@@ -35,6 +35,7 @@ const FROZEN: Record<string, Frozen> = {
   "helpers/lines.ts": { marked: 1 },
   "helpers/sample-value.ts": { marked: 1 },
   "interface-optionality.test.ts": { marked: 2 },
+  "invoices.test.ts": { marked: 1 },
   "log-records.test.ts": { marked: 2 },
   "orders.test.ts": { marked: 1 },
   "pick-sheet.test.ts": { marked: 1 },

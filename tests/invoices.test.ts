@@ -42,6 +42,7 @@ import type {
   FirestoreTimestampType,
   InvoiceStatusType,
   DestinationExchangeType,
+  DocDestinationType,
   JurisdictionType,
   OrderDocDatesType,
   SettlementReasonType,
@@ -1366,6 +1367,13 @@ function makePair(
   };
 }
 
+/** A pair from before the api-cloudrun#668 backfill, which the schema now refuses. */
+function pairWithoutJurisdiction(deliveryUid: string, collectionUid: string): DocDestinationType {
+  const { jurisdiction: _absent, ...rest } = makePair(deliveryUid, collectionUid);
+  // cast: the missing required key is the case under test.
+  return rest as DocDestinationType;
+}
+
 Deno.test("syncOrderDestinationsSelective adds new pairs tagged with uid_source", () => {
   const prev = [makePair("d1", "c1")];
   const next = [makePair("d1", "c1"), makePair("d2", "c2")];
@@ -2442,17 +2450,12 @@ Deno.test("a jurisdiction override does NOT freeze the rest of the pair", () => 
 
 Deno.test("an INHERITED pair still accepts the order's changed jurisdiction — the nullish trap", () => {
   // 🔴 The A3 defect an "present on the invoice
-  // wins" carry would ship. The two documents spell "asserts nothing"
-  // differently: `buildDestinationPair` DELETES the key on the order side, while
-  // `toInvoiceDestinationPair` normalizes it to `null` on the invoice side. So
-  // an inherited-and-unedited invoice pair carries `jurisdiction: null`, which
-  // is `!== undefined` — a presence test would take that null over the order's
-  // real value and pin every synced invoice to null forever.
-  //
-  // `syncScalarWithOverride` with `?? null` on all three arms is what makes the
-  // two spellings ONE state.
-  const { jurisdiction: _absentOnOrder, ...prevNoKey } = makePair("d1", "c1");
-  const prev = [prevNoKey];
+  // wins" carry would ship. An inherited-and-unedited invoice pair carries
+  // `jurisdiction: null`, which is `!== undefined` — a presence test would take
+  // that null over the order's real value and pin every synced invoice to null
+  // forever. Every pair states the key (api-cloudrun#668), so this is the
+  // ordinary case and the comparison must be by value.
+  const prev = [makePair("d1", "c1", { jurisdiction: null })];
   const next = [makePair("d1", "c1", { jurisdiction: "frankfort" })];
   const invoice: InvoiceDestinationPair[] = [{ uid_source: "o1", ...makePair("d1", "c1", { jurisdiction: null }) }];
   const { destinations: result } = syncOrderDestinationsSelective(prev, next, invoice, "o1", new Set(), PF);
@@ -2480,16 +2483,20 @@ Deno.test("a jurisdiction edit KEEPS a pair the ORDER deleted — the v0.270.0 r
 });
 
 Deno.test("pairsMatch: null, undefined and absent jurisdiction are ONE state", () => {
-  // All three spell "assert nothing, ask the next level", and a corpus
-  // mid-migration holds every spelling. Reading one as an edit would freeze the
-  // WHOLE pair as overridden and stop it syncing — the check is all-or-nothing.
+  // The schema admits only `null` since api-cloudrun#668, but a copy saved before
+  // the backfill can still lack the key. Reading that as an edit would pin the
+  // field as overridden and stop it following the order.
   const withNull = makePair("d1", "c1", { jurisdiction: null });
-  const { jurisdiction: _dropped, ...withAbsent } = makePair("d1", "c1");
+  const withAbsent = pairWithoutJurisdiction("d1", "c1");
   const prev = [withNull];
   const next = [makePair("d1", "c1", { delivery: { instructions: "new" } })];
   const invoice: InvoiceDestinationPair[] = [{ uid_source: "o1", ...withAbsent }];
   const { destinations: result } = syncOrderDestinationsSelective(prev, next, invoice, "o1", new Set(), PF);
   assertEquals(result[0].delivery.instructions, "new", "absent must not read as an override of null");
+
+  const moved = [makePair("d1", "c1", { jurisdiction: "frankfort" })];
+  const { destinations: followed } = syncOrderDestinationsSelective(prev, moved, invoice, "o1", new Set(), PF);
+  assertEquals(followed[0].jurisdiction, "frankfort", "and the field itself still follows the order");
 });
 
 Deno.test("pairsMatch is insensitive to KEY ORDER", () => {
@@ -2524,8 +2531,11 @@ Deno.test("toInvoiceDestinationPair carries EVERY field of the pair, by construc
 });
 
 Deno.test("toInvoiceDestinationPair normalizes nullish to null — Firestore refuses undefined", () => {
-  const { jurisdiction: _absent, ...noJurisdiction } = makePair("d1", "c1");
-  const projected = toInvoiceDestinationPair("o1", noJurisdiction);
+  const projected = toInvoiceDestinationPair("o1", pairWithoutJurisdiction("d1", "c1"));
+  // The key is STATED even when the source lacks it: the stored schema refuses a
+  // pair without it, and this loop copies keys.
+  assertEquals("jurisdiction" in projected, true);
+  assertEquals(projected.jurisdiction, null);
   for (const [key, value] of Object.entries(projected)) {
     assertEquals(value === undefined, false, `${key} is undefined — Firestore will refuse the write`);
   }
@@ -2537,7 +2547,7 @@ Deno.test("syncOrderDestinationsSelective never emits an UNDEFINED field", () =>
   // from a pair that has no such key breaks every invoice write. Caught in
   // api-cloudrun by `scanForUndefined` on six CRMS invoice tests; this is the
   // same defect one layer up, where it is cheap to see.
-  const { jurisdiction: _absent, ...noJurisdiction } = makePair("d1", "c1");
+  const noJurisdiction = pairWithoutJurisdiction("d1", "c1");
   const { destinations: result } = syncOrderDestinationsSelective(
     [],
     [noJurisdiction],
@@ -2550,10 +2560,11 @@ Deno.test("syncOrderDestinationsSelective never emits an UNDEFINED field", () =>
   for (const [key, value] of Object.entries(result[0])) {
     assertEquals(value === undefined, false, `${key} is undefined — Firestore will refuse the write`);
   }
-  // An ABSENT key stays absent, which Firestore accepts and which the schema
-  // declares optional. The defect was only ever an explicitly-present
-  // `undefined`; minting a `null` here would write a decision nobody made.
-  assertEquals("jurisdiction" in result[0], false);
+  // An absent key comes out as `null`, which is the one spelling of "no override"
+  // the stored schema accepts (api-cloudrun#668). This asserted the opposite while
+  // the field was optional.
+  assertEquals("jurisdiction" in result[0], true);
+  assertEquals(result[0].jurisdiction, null);
 });
 
 // ── manager#421, stage one: the field is DECLARED and deliberately UNPROJECTED ──

@@ -2427,8 +2427,8 @@
         {
           "kind": "interface",
           "name": "DestinationType",
-          "declaration": "interface DestinationType {\n  uid?: string;\n  dates: OrderDatesType;\n  delivery: DestinationEndpointType;\n  collection: DestinationEndpointType | null;\n  customer_collecting: boolean;\n  customer_returning: boolean | null;\n  jurisdiction?: JurisdictionType | null;\n  exchange?: DestinationExchangeType | null;\n}",
-          "doc": "A destination pair — delivery and collection endpoints.\n\n`customer_collecting` is true when the customer picks up the items at our\nwarehouse for the delivery side of this pair. `customer_returning` is true\nwhen the customer drops the items off at our warehouse for the collection\nside, and `null` exactly when there is no collection side.\n\n🔴 **Both flags are REQUIRED here, as of api-cloudrun#1154** — they used to be\noptional and the writer filled `?? false`, which moved the failure the stored\ntightening (`9435a15`) was written against into the writer: an omitted flag\nreads as *\"we deliver\"* / *\"we collect\"*, the answer that sends a crew to an\naddress. The manager already sends both on every pair (it PUTs the stored\npair back whole, and `addDestinationPair` states both), so the refusal lands\non callers that were silently getting a default nobody chose."
+          "declaration": "interface DestinationType {\n  uid?: string;\n  dates: OrderDatesType;\n  delivery: DestinationEndpointType;\n  collection: DestinationEndpointType | null;\n  customer_collecting: boolean;\n  customer_returning: boolean | null;\n  jurisdiction: JurisdictionType | null;\n  exchange?: DestinationExchangeType | null;\n}",
+          "doc": "A destination pair — delivery and collection endpoints.\n\n`customer_collecting` is true when the customer picks up the items at our\nwarehouse for the delivery side of this pair. `customer_returning` is true\nwhen the customer drops the items off at our warehouse for the collection\nside, and `null` exactly when there is no collection side.\n\n🔴 **Both flags are REQUIRED here, as of api-cloudrun#1154** — they used to be\noptional and the writer filled `?? false`, which moved the failure the stored\ntightening (`9435a15`) was written against into the writer: an omitted flag\nreads as *\"we deliver\"* / *\"we collect\"*, the answer that sends a crew to an\naddress. The manager already sends both on every pair (it PUTs the stored\npair back whole, and `addDestinationPair` states both), so the refusal lands\non callers that were silently getting a default nobody chose.\n\n🔴 **`jurisdiction` is REQUIRED-NULLABLE here for the same reason**\n(api-cloudrun#668). An omitted tax override used to be guessed from the stored\npair at the same two addresses; it is now refused, and `null` is how a caller\nsays \"no override, work it out\"."
         },
         {
           "kind": "variable",
@@ -2541,7 +2541,7 @@
         {
           "kind": "interface",
           "name": "DocDestinationType",
-          "declaration": "interface DocDestinationType {\n  uid: string;\n  dates: OrderDocDatesType;\n  delivery: DocDestinationEndpointType;\n  collection: DocDestinationEndpointType | null;\n  customer_collecting: boolean;\n  customer_returning: boolean | null;\n  jurisdiction?: JurisdictionType | null;\n  exchange: DestinationExchangeType | null;\n}",
+          "declaration": "interface DocDestinationType {\n  uid: string;\n  dates: OrderDocDatesType;\n  delivery: DocDestinationEndpointType;\n  collection: DocDestinationEndpointType | null;\n  customer_collecting: boolean;\n  customer_returning: boolean | null;\n  jurisdiction: JurisdictionType | null;\n  exchange: DestinationExchangeType | null;\n}",
           "doc": "Document-level destination pair. See `DestinationType` for flag semantics."
         },
         {
@@ -15279,8 +15279,8 @@
         {
           "kind": "interface",
           "name": "DestinationType",
-          "declaration": "interface DestinationType {\n  uid?: string;\n  dates: OrderDatesType;\n  delivery: DestinationEndpointType;\n  collection: DestinationEndpointType | null;\n  customer_collecting: boolean;\n  customer_returning: boolean | null;\n  jurisdiction?: JurisdictionType | null;\n  exchange?: DestinationExchangeType | null;\n}",
-          "doc": "A destination pair — delivery and collection endpoints.\n\n`customer_collecting` is true when the customer picks up the items at our\nwarehouse for the delivery side of this pair. `customer_returning` is true\nwhen the customer drops the items off at our warehouse for the collection\nside, and `null` exactly when there is no collection side.\n\n🔴 **Both flags are REQUIRED here, as of api-cloudrun#1154** — they used to be\noptional and the writer filled `?? false`, which moved the failure the stored\ntightening (`9435a15`) was written against into the writer: an omitted flag\nreads as *\"we deliver\"* / *\"we collect\"*, the answer that sends a crew to an\naddress. The manager already sends both on every pair (it PUTs the stored\npair back whole, and `addDestinationPair` states both), so the refusal lands\non callers that were silently getting a default nobody chose."
+          "declaration": "interface DestinationType {\n  uid?: string;\n  dates: OrderDatesType;\n  delivery: DestinationEndpointType;\n  collection: DestinationEndpointType | null;\n  customer_collecting: boolean;\n  customer_returning: boolean | null;\n  jurisdiction: JurisdictionType | null;\n  exchange?: DestinationExchangeType | null;\n}",
+          "doc": "A destination pair — delivery and collection endpoints.\n\n`customer_collecting` is true when the customer picks up the items at our\nwarehouse for the delivery side of this pair. `customer_returning` is true\nwhen the customer drops the items off at our warehouse for the collection\nside, and `null` exactly when there is no collection side.\n\n🔴 **Both flags are REQUIRED here, as of api-cloudrun#1154** — they used to be\noptional and the writer filled `?? false`, which moved the failure the stored\ntightening (`9435a15`) was written against into the writer: an omitted flag\nreads as *\"we deliver\"* / *\"we collect\"*, the answer that sends a crew to an\naddress. The manager already sends both on every pair (it PUTs the stored\npair back whole, and `addDestinationPair` states both), so the refusal lands\non callers that were silently getting a default nobody chose.\n\n🔴 **`jurisdiction` is REQUIRED-NULLABLE here for the same reason**\n(api-cloudrun#668). An omitted tax override used to be guessed from the stored\npair at the same two addresses; it is now refused, and `null` is how a caller\nsays \"no override, work it out\"."
         },
         {
           "kind": "variable",
@@ -15345,7 +15345,7 @@
         {
           "kind": "interface",
           "name": "DocDestinationType",
-          "declaration": "interface DocDestinationType {\n  uid: string;\n  dates: OrderDocDatesType;\n  delivery: DocDestinationEndpointType;\n  collection: DocDestinationEndpointType | null;\n  customer_collecting: boolean;\n  customer_returning: boolean | null;\n  jurisdiction?: JurisdictionType | null;\n  exchange: DestinationExchangeType | null;\n}",
+          "declaration": "interface DocDestinationType {\n  uid: string;\n  dates: OrderDocDatesType;\n  delivery: DocDestinationEndpointType;\n  collection: DocDestinationEndpointType | null;\n  customer_collecting: boolean;\n  customer_returning: boolean | null;\n  jurisdiction: JurisdictionType | null;\n  exchange: DestinationExchangeType | null;\n}",
           "doc": "Document-level destination pair. See `DestinationType` for flag semantics."
         },
         {

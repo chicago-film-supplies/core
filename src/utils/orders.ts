@@ -3114,6 +3114,7 @@ export interface DestinationPairMintInput {
   collection: DocDestinationEndpointType | null;
   customer_collecting?: boolean;
   customer_returning?: boolean;
+  /** Omitted or `null` mints a pair with no override; the pair always states the key. */
   jurisdiction?: JurisdictionType | null;
   /** Injectable so a test or a migration can be deterministic. */
   mintUid?: () => string;
@@ -3180,16 +3181,14 @@ export function buildDestinationPairWithDivider(
     customer_collecting: input.customer_collecting ?? false,
     // Tied to the leg (`checkCollectionLegs`): no leg, no flag.
     customer_returning: input.collection === null ? null : input.customer_returning ?? false,
+    // 🔴 Required-nullable on the stored pair AND the input, so it is always
+    // written: `null` is the one spelling of "no override, ask the next level".
+    jurisdiction: input.jurisdiction ?? null,
     // 🔴 Required-nullable on the stored pair, so it is always written. This
     // mints an ORDINARY leg — an exchange pair is never minted here, because an exchange
     // pair names a parent that must already exist on the document.
     exchange: null,
   };
-  // ⚠️ ONE representation for "asserts nothing", and it is an ABSENT key —
-  // `buildDestinationPair` (api-cloudrun) and `resolveJurisdiction` both read
-  // presence, so writing an explicit `null` here would make a cleared claim and
-  // an unstated one two states that compare unequal.
-  if (input.jurisdiction != null) pair.jurisdiction = input.jurisdiction;
 
   const divider: OrderDocDestinationItemType = {
     uid,

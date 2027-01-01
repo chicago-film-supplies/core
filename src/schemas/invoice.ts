@@ -1975,10 +1975,10 @@ export interface UpdateInvoiceInputType {
    * address changed the very key the correction was addressed by. A caller
    * echoing the stored pair back gets this right for free.
    *
-   * ⚠️ **Present-vs-absent and `null` are different verbs.** An absent key
-   * preserves the stored value; an explicit `null` writes it — for
-   * `jurisdiction`, CLEARING the override so the pair falls back to the
-   * customer's claim and then the derivation.
+   * ⚠️ **A stated pair states `jurisdiction` and both customer flags**; leaving
+   * one out is refused. A `null` `jurisdiction` CLEARS the override, so the pair
+   * falls back to the customer's claim and then the derivation. On an optional
+   * key (`exchange`), absent preserves the stored value and `null` writes it.
    *
    * ⚠️ **A pair is joined to a destination DIVIDER in `items`, both ways.** An
    * invoice may own a pair no order carries (core#124: the order → invoice sync

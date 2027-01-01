@@ -40,12 +40,19 @@ import { z } from "zod";
 import { tsAt } from "./helpers/timestamp.ts";
 import { DestinationPairCore, DestinationPairInputCore, PairInputCore } from "../src/schemas/order.ts";
 import {
+  CreateInvoiceInput,
+  CreateOrderInput,
   Destination,
   DocDestination,
   InvoiceDestinationInput,
   InvoiceDocDestination,
+  PurchaseBillDestinationInput,
   PurchaseDestinationInput,
+  PurchaseDestinationSchema,
+  UpdateInvoiceInput,
+  UpdateOrderInput,
 } from "../src/schemas/mod.ts";
+import { PurchaseDocDestinationSchema } from "../src/schemas/purchase-bill.ts";
 import type { FirestoreTimestampType } from "../src/schemas/common.ts";
 
 /** `core` has no firebase-admin dependency — `FirestoreTimestamp` is a duck-typed
@@ -172,9 +179,11 @@ Deno.test("InvoiceDocDestination REFUSES a pair that omits customer_collecting/r
     },
     delivery: { uid: null, address: null, instructions: null, contact: null },
     collection: { uid: null, address: null, instructions: null, contact: null },
-    // Stated for the same reason the dates above are: `exchange` is
-    // required-nullable, so omitting it would add a THIRD issue and the
-    // assertion below would pass for the wrong reason. The subject is the flags.
+    // Stated for the same reason the dates above are: both are required-nullable,
+    // so omitting one would add a THIRD issue and the assertion below would pass
+    // for the wrong reason. The subject is the flags; `jurisdiction` has its own
+    // refusal test at the foot of this file.
+    jurisdiction: null,
     exchange: null,
   };
 
@@ -261,7 +270,7 @@ const STORED_CORE = () => ({
   delivery: storedEndpoint(),
   collection: storedEndpoint(),
 });
-const CUSTOMER_KEYS = { customer_collecting: false, customer_returning: false, exchange: null };
+const CUSTOMER_KEYS = { customer_collecting: false, customer_returning: false, jurisdiction: null, exchange: null };
 
 Deno.test("a stored pair echoed through each input parses with its derived keys gone", () => {
   const stored = [
@@ -314,4 +323,78 @@ Deno.test("an invoice pair input requires its scope and identity; an order pair'
   assertEquals(InvoiceDestinationInput.safeParse(noUid).error?.issues.map((i) => i.path.join(".")), ["uid"]);
   const { uid: _v, ...orderPair } = { ...STORED_CORE(), ...CUSTOMER_KEYS };
   assertEquals(Destination.safeParse(orderPair).success, true);
+});
+
+// ── `jurisdiction` is stated on every receivable pair (api-cloudrun#668) ──
+
+/**
+ * Every grain a receivable pair is parsed at, whole documents included: the API
+ * validates a request body and a stored document, never a bare pair, so the path
+ * in the refusal is asserted as an operator's client would receive it.
+ */
+const JURISDICTION_GRAINS = (() => {
+  const orderPair = () => ({ ...STORED_CORE(), ...CUSTOMER_KEYS });
+  const invoicePair = () => ({ uid_source: "testorder10000000000", ...orderPair() });
+  const wrap = (rest: Record<string, unknown>) => (pair: unknown) => ({ ...rest, destinations: [pair] });
+  const bare = (pair: unknown) => pair;
+  const inBody = "destinations.0.jurisdiction";
+  return [
+    ["stored order and fulfillment pair", DocDestination, orderPair, bare, "jurisdiction"],
+    ["stored invoice and credit-note pair", InvoiceDocDestination, invoicePair, bare, "jurisdiction"],
+    ["order pair input", Destination, orderPair, bare, "jurisdiction"],
+    ["invoice pair input", InvoiceDestinationInput, invoicePair, bare, "jurisdiction"],
+    [
+      "POST /orders",
+      CreateOrderInput,
+      orderPair,
+      wrap({ uid: "testorder10000000000", counterparty: { uid: "testorg1000000000000" }, status: "draft" }),
+      inBody,
+    ],
+    ["PUT /orders/{uid}", UpdateOrderInput, orderPair, wrap({ version: 1 }), inBody],
+    [
+      "POST /invoices",
+      CreateInvoiceInput,
+      invoicePair,
+      wrap({
+        uuid_session: "33333333-3333-4333-8333-333333333333",
+        query_by_orders: ["testorder10000000000"],
+        counterparty: { uid: "testorg1000000000000" },
+      }),
+      inBody,
+    ],
+    ["PUT /invoices/{uid}", UpdateInvoiceInput, invoicePair, wrap({ version: 1 }), inBody],
+  ] as const;
+})();
+
+for (const [label, schema, pairOf, wrap, path] of JURISDICTION_GRAINS) {
+  Deno.test(`${label}: a pair that omits jurisdiction is REFUSED, naming it`, () => {
+    const { jurisdiction: _omitted, ...without } = pairOf();
+    const refused = schema.safeParse(wrap(without));
+    assertEquals(refused.success, false, "an omitted tax override must be refused, never guessed");
+    // The WHOLE issue list, so the refusal is for this one reason.
+    assertEquals(refused.error?.issues.map((i) => i.path.join(".")), [path]);
+  });
+
+  Deno.test(`${label}: null and a real jurisdiction are both accepted, and survive the parse`, () => {
+    for (const jurisdiction of [null, "rantoul", "no_nexus"] as const) {
+      const parsed = schema.safeParse(wrap({ ...pairOf(), jurisdiction }));
+      assert(parsed.success, `${jurisdiction}: ${!parsed.success && JSON.stringify(parsed.error.issues)}`);
+      const data: object = parsed.data;
+      const pair: unknown = "destinations" in data && Array.isArray(data.destinations) ? data.destinations[0] : data;
+      assert(typeof pair === "object" && pair !== null && "jurisdiction" in pair, "the key survives the parse");
+      assertEquals(pair.jurisdiction, jurisdiction);
+    }
+  });
+}
+
+Deno.test("the payable pairs carry no jurisdiction", () => {
+  const payable = [
+    ["PurchaseDestinationSchema", PurchaseDestinationSchema],
+    ["PurchaseDocDestinationSchema", PurchaseDocDestinationSchema],
+    ["PurchaseDestinationInput", PurchaseDestinationInput],
+    ["PurchaseBillDestinationInput", PurchaseBillDestinationInput],
+  ] as const;
+  for (const [label, schema] of payable) {
+    assertEquals("jurisdiction" in shapeOf(schema, label), false, `${label} gained a customer tax field`);
+  }
 });

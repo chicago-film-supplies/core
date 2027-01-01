@@ -1240,6 +1240,11 @@ export function unplacedEndpoints(
  * address. The manager already sends both on every pair (it PUTs the stored
  * pair back whole, and `addDestinationPair` states both), so the refusal lands
  * on callers that were silently getting a default nobody chose.
+ *
+ * 🔴 **`jurisdiction` is REQUIRED-NULLABLE here for the same reason**
+ * (api-cloudrun#668). An omitted tax override used to be guessed from the stored
+ * pair at the same two addresses; it is now refused, and `null` is how a caller
+ * says "no override, work it out".
  */
 export interface DestinationType {
   /**
@@ -1290,8 +1295,12 @@ export interface DestinationType {
    * mid-edit for a disagreement the writer resolves.
    */
   customer_returning: boolean | null;
-  /** Level 1 of the jurisdiction precedence — see {@link DocDestinationType}. */
-  jurisdiction?: JurisdictionType | null;
+  /**
+   * Level 1 of the jurisdiction precedence — see {@link DocDestinationType.jurisdiction}.
+   * `null` = no override: the customer's claim, then the delivery address, then
+   * the selling store. A pair with no address yet sends `null`.
+   */
+  jurisdiction: JurisdictionType | null;
   /** @see {@link DocDestinationType.exchange} — operator-authored, so it has an input channel. */
   exchange?: DestinationExchangeType | null;
 }
@@ -1332,13 +1341,13 @@ export const DestinationPairInputCore: {
   collection: z.ZodType<DestinationEndpointType | null>;
   customer_collecting: z.ZodType<boolean>;
   customer_returning: z.ZodType<boolean | null>;
-  jurisdiction: z.ZodOptional<z.ZodNullable<z.ZodType<JurisdictionType>>>;
+  jurisdiction: z.ZodNullable<z.ZodType<JurisdictionType>>;
   exchange: z.ZodOptional<z.ZodNullable<z.ZodType<DestinationExchangeType>>>;
 } = {
   ...PairInputCore,
   customer_collecting: z.boolean(),
   customer_returning: z.boolean().nullable(),
-  jurisdiction: JurisdictionEnum.nullable().optional(),
+  jurisdiction: JurisdictionEnum.nullable(),
   exchange: DestinationExchangeInput.nullable().optional(),
 };
 
@@ -1453,13 +1462,17 @@ export interface DocDestinationType {
    * ⚠️ **This is a SNAPSHOT.** An order records what it was billed, so level 1
    * must not re-resolve out from under a live document.
    *
-   * `null`/absent asserts nothing and asks the next level; the answer "sources
+   * `null` asserts nothing and asks the next level; the answer "sources
    * somewhere CFS collects no tax" is the `no_nexus` value
    * ({@link JurisdictionType}).
    *
-   * Optional through api-cloudrun#409 Phase 1: every new tax field is additive.
+   * 🔴 **REQUIRED-NULLABLE, stored and input** (api-cloudrun#668). "No override"
+   * is `null` and never a missing key, so a caller that leaves the key out is
+   * refused instead of having its tax override guessed. Every stored pair
+   * carries it (`api-cloudrun/scripts/audit-destination-jurisdiction.ts` is the
+   * census that licensed it).
    */
-  jurisdiction?: JurisdictionType | null;
+  jurisdiction: JurisdictionType | null;
   /**
    * Set when this pair is a mid-rental EXCHANGE against another leg of the same
    * document — see {@link DestinationExchangeType}. `null`/absent is an
@@ -1473,10 +1486,11 @@ export interface DocDestinationType {
    * (`api-cloudrun/scripts/audit-destination-exchange.ts` is the census that
    * licensed it).
    *
-   * ⚠️ **The INPUT twin (`DestinationType.exchange`) stays optional**, and that
-   * asymmetry is the house rule rather than an oversight: tighten the STORED
-   * schema and default it at the writer, never the input, or every client has to
-   * ship before the API can.
+   * ⚠️ **The INPUT twin (`DestinationType.exchange`) stays optional**: the writer
+   * takes the stored value when a caller does not mention it, so no client has to
+   * ship before the API can. `jurisdiction` and the two customer flags are
+   * required on the input instead, because a missing one would have to be guessed
+   * and the guess sets the tax or sends a crew.
    */
   exchange: DestinationExchangeType | null;
 }
@@ -1569,7 +1583,7 @@ export const DestinationPairCore: {
   collection: z.ZodType<DocDestinationEndpointType | null>;
   customer_collecting: z.ZodType<boolean>;
   customer_returning: z.ZodType<boolean | null>;
-  jurisdiction: z.ZodOptional<z.ZodNullable<z.ZodType<JurisdictionType>>>;
+  jurisdiction: z.ZodNullable<z.ZodType<JurisdictionType>>;
   exchange: z.ZodNullable<z.ZodType<DestinationExchangeType>>;
 } = {
   ...PairCore,
@@ -1620,7 +1634,7 @@ export const DestinationPairCore: {
   // `.meta({ derived: true })` when a derivation writes it, and
   // `.meta({ propagate: false })` when it is a homonym. An untagged shared key
   // lands in `classifySharedFields`' `undeclared[]` and both callers throw.
-  jurisdiction: JurisdictionEnum.nullable().optional().meta({
+  jurisdiction: JurisdictionEnum.nullable().meta({
     column: true,
     label: "Jurisdiction",
     propagate: true,

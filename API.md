@@ -5168,6 +5168,11 @@ address. The manager already sends both on every pair (it PUTs the stored
 pair back whole, and `addDestinationPair` states both), so the refusal lands
 on callers that were silently getting a default nobody chose.
 
+🔴 **`jurisdiction` is REQUIRED-NULLABLE here for the same reason**
+(api-cloudrun#668). An omitted tax override used to be guessed from the stored
+pair at the same two addresses; it is now refused, and `null` is how a caller
+says "no override, work it out".
+
 ```ts
 interface DestinationType {
   uid?: string;
@@ -5176,7 +5181,7 @@ interface DestinationType {
   collection: DestinationEndpointType | null;
   customer_collecting: boolean;
   customer_returning: boolean | null;
-  jurisdiction?: JurisdictionType | null;
+  jurisdiction: JurisdictionType | null;
   exchange?: DestinationExchangeType | null;
 }
 ```
@@ -5421,7 +5426,7 @@ interface DocDestinationType {
   collection: DocDestinationEndpointType | null;
   customer_collecting: boolean;
   customer_returning: boolean | null;
-  jurisdiction?: JurisdictionType | null;
+  jurisdiction: JurisdictionType | null;
   exchange: DestinationExchangeType | null;
 }
 ```
@@ -30675,6 +30680,11 @@ address. The manager already sends both on every pair (it PUTs the stored
 pair back whole, and `addDestinationPair` states both), so the refusal lands
 on callers that were silently getting a default nobody chose.
 
+🔴 **`jurisdiction` is REQUIRED-NULLABLE here for the same reason**
+(api-cloudrun#668). An omitted tax override used to be guessed from the stored
+pair at the same two addresses; it is now refused, and `null` is how a caller
+says "no override, work it out".
+
 ```ts
 interface DestinationType {
   uid?: string;
@@ -30683,7 +30693,7 @@ interface DestinationType {
   collection: DestinationEndpointType | null;
   customer_collecting: boolean;
   customer_returning: boolean | null;
-  jurisdiction?: JurisdictionType | null;
+  jurisdiction: JurisdictionType | null;
   exchange?: DestinationExchangeType | null;
 }
 ```
@@ -30819,7 +30829,7 @@ interface DocDestinationType {
   collection: DocDestinationEndpointType | null;
   customer_collecting: boolean;
   customer_returning: boolean | null;
-  jurisdiction?: JurisdictionType | null;
+  jurisdiction: JurisdictionType | null;
   exchange: DestinationExchangeType | null;
 }
 ```
