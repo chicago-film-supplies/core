@@ -4,6 +4,7 @@
 import { z } from "zod";
 import { AnyUid, FirestoreId, ItemUid, OutOfServiceId, XeroId } from "./_uid.ts";
 import type { COACodeType } from "./chart-of-accounts.ts";
+import { toChicagoYmd } from "./_datetime.ts";
 import { usState } from "./_usState.ts";
 import { extendChecked } from "./_extend.ts";
 import { parsePhone, PHONE_ERROR_MESSAGES } from "../utils/phone.ts";
@@ -309,8 +310,24 @@ function uniqueBillingLineRefs(entries: readonly BillingLineRefType[], ctx: z.Re
 export const BillingLineRefList: z.ZodType<BillingLineRefType[]> = z.array(BillingLineRef)
   .superRefine(uniqueBillingLineRefs);
 
+/**
+ * Whether a billing document is due before its own date (manager#928). Compared
+ * as **Chicago calendar days**, never as text or instants, so the offset and time
+ * of day either value carries do not matter. The same day is allowed, and so is
+ * no due date.
+ *
+ * The one author of the rule: {@link checkDueDate} and {@link checkDueDateInput}
+ * refuse with it, and the manager's billing page asks it before saving.
+ */
+export function isDueBeforeDate(date: string, dueDate: string | null): boolean {
+  return dueDate !== null && toChicagoYmd(dueDate) < toChicagoYmd(date);
+}
+
+const DUE_BEFORE_DATE_MESSAGE = "due date is before the document date";
+
 /** The billing fields {@link checkDueDate} reads. */
 export interface DueDateCarrier {
+  date: string;
   due_date: string | null;
   due_date_fs: FirestoreTimestampType | null;
 }
@@ -318,8 +335,9 @@ export interface DueDateCarrier {
 /**
  * **One empty `due_date` on every billing document** (billing ruling 274;
  * ruling 204's explicit empty): `null` for none, never an absent key, and the
- * `_fs` mirror is `null` exactly when `due_date` is. The invoice and the bill
- * both refine with it, so neither can drift to its own spelling again.
+ * `_fs` mirror is `null` exactly when `due_date` is. And **a due date is never
+ * before the document's date** ({@link isDueBeforeDate}, manager#928). The invoice
+ * and the bill both refine with it, so neither can drift to its own spelling again.
  */
 export function checkDueDate(doc: DueDateCarrier, ctx: z.RefinementCtx): void {
   if ((doc.due_date === null) !== (doc.due_date_fs === null)) {
@@ -328,6 +346,21 @@ export function checkDueDate(doc: DueDateCarrier, ctx: z.RefinementCtx): void {
       path: ["due_date_fs"],
       message: "due_date_fs is null exactly when due_date is: one mirror per due date, none for no due date",
     });
+  }
+  if (isDueBeforeDate(doc.date, doc.due_date)) {
+    ctx.addIssue({ code: "custom", path: ["due_date"], message: DUE_BEFORE_DATE_MESSAGE });
+  }
+}
+
+/**
+ * {@link checkDueDate}'s date rule for a create or update INPUT, which may state
+ * either date alone. It compares only what the input states: one date sent by
+ * itself is compared with the stored other by the document schema, at the write.
+ */
+export function checkDueDateInput(input: { date?: string; due_date?: string | null }, ctx: z.RefinementCtx): void {
+  if (input.date === undefined || input.due_date === undefined) return;
+  if (isDueBeforeDate(input.date, input.due_date)) {
+    ctx.addIssue({ code: "custom", path: ["due_date"], message: DUE_BEFORE_DATE_MESSAGE });
   }
 }
 

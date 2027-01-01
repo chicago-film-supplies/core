@@ -632,6 +632,7 @@ export {
   BillingLineRefList,
   checkCreditRole,
   checkDueDate,
+  isDueBeforeDate,
   type CreditRoleCarrier,
   type DueDateCarrier,
   type OutOfServiceLinkCarrier,

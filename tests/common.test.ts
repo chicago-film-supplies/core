@@ -14,7 +14,7 @@
 import { assertEquals } from "@std/assert";
 import { fdwPrice } from "./helpers/formulas.ts";
 import { z } from "zod";
-import { checkItemContract, checkLinePrice, checkLinePriceInput } from "../src/schemas/common.ts";
+import { checkItemContract, checkLinePrice, checkLinePriceInput, isDueBeforeDate } from "../src/schemas/common.ts";
 
 /** Collect the issue paths a refinement emits for one input. */
 function issuePaths(
@@ -151,3 +151,23 @@ Deno.test("checkLinePrice: an absent price is not an error", () => {
   assertEquals(issuePaths(checkLinePrice, null), []);
 });
 
+// ── isDueBeforeDate: Chicago calendar days (manager#928) ────────────
+
+Deno.test("isDueBeforeDate compares Chicago calendar days, never text or instants", () => {
+  const cases: Array<[string, string, string | null, boolean]> = [
+    ["no due date", "2026-12-28T00:00:00.000-06:00", null, false],
+    ["the same day", "2026-12-28T00:00:00.000-06:00", "2026-12-28T00:00:00.000-06:00", false],
+    ["the same day, an earlier time", "2026-12-28T17:00:00.000-06:00", "2026-12-28T08:00:00.000-06:00", false],
+    ["one day before", "2026-12-28T00:00:00.000-06:00", "2026-12-27T00:00:00.000-06:00", true],
+    ["one day before, under 24 hours", "2026-12-28T00:00:00.000-06:00", "2026-12-27T23:59:00.000-06:00", true],
+    ["Z text of the same day, the previous Chicago day", "2026-12-28T00:00:00.000-06:00", "2026-12-28T05:59:00.000Z", true],
+    ["Z text of the next day, the same Chicago day", "2026-12-28T12:00:00.000-06:00", "2026-12-29T05:59:00.000Z", false],
+    ["next year", "2026-12-28T00:00:00.000-06:00", "2027-01-20T00:00:00.000-06:00", false],
+    ["the year left behind (invoice 2516)", "2026-12-28T00:00:00.000-06:00", "2026-01-20T00:00:00.000-06:00", true],
+    ["spring forward, the same 23-hour day", "2026-03-08T23:00:00.000-05:00", "2026-03-08T00:00:00.000-06:00", false],
+    ["spring forward, the day before", "2026-03-08T00:00:00.000-06:00", "2026-03-07T00:00:00.000-06:00", true],
+    ["fall back, the same 25-hour day", "2026-11-01T23:30:00.000-06:00", "2026-11-01T00:00:00.000-05:00", false],
+    ["fall back, the day before", "2026-11-01T00:00:00.000-05:00", "2026-10-31T00:00:00.000-05:00", true],
+  ];
+  for (const [label, date, due, expected] of cases) assertEquals(isDueBeforeDate(date, due), expected, label);
+});

@@ -5609,6 +5609,7 @@ The billing fields {@link checkDueDate} reads.
 
 ```ts
 interface DueDateCarrier {
+  date: string;
   due_date: string | null;
   due_date_fs: FirestoreTimestampType | null;
 }
@@ -21565,8 +21566,9 @@ the moment a consumer pins it: the corpus has to read 0 first.
 
 **One empty `due_date` on every billing document** (billing ruling 274;
 ruling 204's explicit empty): `null` for none, never an absent key, and the
-`_fs` mirror is `null` exactly when `due_date` is. The invoice and the bill
-both refine with it, so neither can drift to its own spelling again.
+`_fs` mirror is `null` exactly when `due_date` is. And **a due date is never
+before the document's date** ({@link isDueBeforeDate}, manager#928). The invoice
+and the bill both refine with it, so neither can drift to its own spelling again.
 
 ### `checkInvoiceExchangedFor(inv: typeLiteral, ctx: z.RefinementCtx): void`
 
@@ -22464,6 +22466,16 @@ schema + path should use {@link isDateField} instead.
 ### `isDividerItemType(type: string): type is DividerItemType`
 
 Whether an item type is a structural divider — the complement of {@link isLineItemType}.
+
+### `isDueBeforeDate(date: string, dueDate: string | null): boolean`
+
+Whether a billing document is due before its own date (manager#928). Compared
+as **Chicago calendar days**, never as text or instants, so the offset and time
+of day either value carries do not matter. The same day is allowed, and so is
+no due date.
+
+The one author of the rule: {@link checkDueDate} and {@link checkDueDateInput}
+refuse with it, and the manager's billing page asks it before saving.
 
 ### `isEventCard(doc: Pick<Card, "sources">): boolean`
 
@@ -24530,6 +24542,7 @@ The billing fields {@link checkDueDate} reads.
 
 ```ts
 interface DueDateCarrier {
+  date: string;
   due_date: string | null;
   due_date_fs: FirestoreTimestampType | null;
 }
@@ -26313,8 +26326,15 @@ sources a credit names is each side's own derivation, checked by its schema.
 
 **One empty `due_date` on every billing document** (billing ruling 274;
 ruling 204's explicit empty): `null` for none, never an absent key, and the
-`_fs` mirror is `null` exactly when `due_date` is. The invoice and the bill
-both refine with it, so neither can drift to its own spelling again.
+`_fs` mirror is `null` exactly when `due_date` is. And **a due date is never
+before the document's date** ({@link isDueBeforeDate}, manager#928). The invoice
+and the bill both refine with it, so neither can drift to its own spelling again.
+
+### `checkDueDateInput(input: typeLiteral, ctx: z.RefinementCtx): void`
+
+{@link checkDueDate}'s date rule for a create or update INPUT, which may state
+either date alone. It compares only what the input states: one date sent by
+itself is compared with the stored other by the document schema, at the write.
 
 ### `checkItemContract(item: typeLiteral, ctx: z.RefinementCtx): void`
 
@@ -26514,6 +26534,16 @@ id) — a line that names no product. The predicate behind
 ### `isDividerItemType(type: string): type is DividerItemType`
 
 Whether an item type is a structural divider — the complement of {@link isLineItemType}.
+
+### `isDueBeforeDate(date: string, dueDate: string | null): boolean`
+
+Whether a billing document is due before its own date (manager#928). Compared
+as **Chicago calendar days**, never as text or instants, so the offset and time
+of day either value carries do not matter. The same day is allowed, and so is
+no due date.
+
+The one author of the rule: {@link checkDueDate} and {@link checkDueDateInput}
+refuse with it, and the manager's billing page asks it before saving.
 
 ### `isFulfillableItemType(type: string): type is FulfillableItemType`
 

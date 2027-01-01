@@ -15,6 +15,7 @@ import {
   checkLinePrice,
   checkLinePriceInput,
   checkDueDate,
+  checkDueDateInput,
   checkZeroPricedAmount,
   checkZeroPricedComponents,
   DOC_LINE_ITEM_TYPES,
@@ -1912,7 +1913,7 @@ export const CreateInvoiceInput: z.ZodType<CreateInvoiceInputType> = z.object({
   subject: z.string().optional(),
   // Bounded at the stored maximum (core#102); `Invoice.reference` is `.max(255)`.
   reference: z.string().max(255).nullable().optional(),
-});
+}).superRefine(checkDueDateInput);
 
 /** Input schema for PUT /invoices/:uid — partial update. */
 export interface UpdateInvoiceInputType {
@@ -2038,7 +2039,7 @@ export const UpdateInvoiceInput: z.ZodType<UpdateInvoiceInputType> = z.object({
   // Bounded at the stored maximum (core#102); `Invoice.reference` is `.max(255)`.
   reference: z.string().max(255).nullable().optional(),
   version: z.int().min(0),
-});
+}).superRefine(checkDueDateInput);
 
 /**
  * Input for an operator's void of a billing document, on EITHER side: an

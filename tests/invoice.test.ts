@@ -1078,6 +1078,38 @@ Deno.test("Invoice.due_date: one empty spelling, null, with its mirror (billing 
   assertEquals(half.success ? [] : half.error.issues.map((x) => x.path.join(".")), ["due_date_fs"]);
 });
 
+Deno.test("an invoice is never due before its date, stored or sent (manager#928)", () => {
+  const paths = (schema: { safeParse: typeof InvoiceSchema.safeParse }, v: unknown) => {
+    const r = schema.safeParse(v);
+    return r.success ? [] : r.error.issues.map((x) => x.path.join("."));
+  };
+  // Invoice 2516: dated 2026-12-28, and the year of its due date left at 2026.
+  const date = "2026-12-28T00:00:00.000-06:00";
+  const good = "2027-01-20T00:00:00.000-06:00";
+  const bad = "2026-01-20T00:00:00.000-06:00";
+  assertEquals(paths(InvoiceSchema, { ...validInvoice, date, due_date: good }), []);
+  assertEquals(paths(InvoiceSchema, { ...validInvoice, date, due_date: date }), [], "the same day");
+  assertEquals(paths(InvoiceSchema, { ...validInvoice, date, due_date: bad }), ["due_date"]);
+
+  const create = {
+    uuid_session: "3f2b8c1e-5d4a-4e6f-9a7b-1c2d3e4f5a6b",
+    query_by_orders: ["order100000000000000"],
+    counterparty: { uid: "org10000000000000000" },
+  };
+  for (const [schema, base] of [[CreateInvoiceInput, create], [UpdateInvoiceInput, { version: 1 }]] as const) {
+    const sent = (over: Record<string, unknown>) => {
+      const r = schema.safeParse({ ...base, ...over });
+      return r.success ? [] : r.error.issues.map((x) => x.path.join("."));
+    };
+    assertEquals(sent({ date, due_date: good }), []);
+    assertEquals(sent({ date, due_date: bad }), ["due_date"]);
+    // One date alone is compared with the stored other at the write, not here.
+    assertEquals(sent({ date }), []);
+    assertEquals(sent({ due_date: bad }), []);
+  }
+  assertEquals(UpdateInvoiceInput.safeParse({ version: 1, date, due_date: null }).success, true, "a clear beside a date");
+});
+
 // No PDF is recorded on an invoice: a saved one is a `files` record of its own, and
 // the draft one is gone. A strict invoice refuses every key that held either.
 for (const [field, value] of [

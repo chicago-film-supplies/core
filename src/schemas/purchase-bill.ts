@@ -127,6 +127,7 @@ import {
   ActorRef,
   type ActorRefType,
   checkDueDate,
+  checkDueDateInput,
   checkZeroPricedComponents,
   DocSource,
   type DocSourceType,
@@ -1740,6 +1741,7 @@ export const UpdatePurchaseBillInput: z.ZodType<UpdatePurchaseBillInputType> = z
   items: z.array(PurchaseBillRowInput).optional(),
   destinations: z.array(PurchaseBillDestinationInput).optional(),
 }).superRefine((u, ctx) => {
+  checkDueDateInput(u, ctx);
   const seen = new Set<string>();
   u.items?.forEach((item, i) => {
     const key = item.path.join("/");
@@ -1824,6 +1826,7 @@ export const CreatePurchaseBillInput: z.ZodType<CreatePurchaseBillInputType> = z
     uniqueItemInputs(b.items, ctx, b.query_by_purchases);
     return;
   }
+  checkDueDateInput(b, ctx);
   // The client's rows, each once, every purchase divider one of the bill's.
   const seen = new Set<string>();
   b.items?.forEach((item, i) => {

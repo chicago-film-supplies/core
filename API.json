@@ -2631,7 +2631,7 @@
         {
           "kind": "interface",
           "name": "DueDateCarrier",
-          "declaration": "interface DueDateCarrier {\n  due_date: string | null;\n  due_date_fs: FirestoreTimestampType | null;\n}",
+          "declaration": "interface DueDateCarrier {\n  date: string;\n  due_date: string | null;\n  due_date_fs: FirestoreTimestampType | null;\n}",
           "doc": "The billing fields {@link checkDueDate} reads."
         },
         {
@@ -10179,7 +10179,7 @@
           "kind": "function",
           "name": "checkDueDate",
           "signature": "checkDueDate(doc: DueDateCarrier, ctx: z.RefinementCtx): void",
-          "doc": "**One empty `due_date` on every billing document** (billing ruling 274;\nruling 204's explicit empty): `null` for none, never an absent key, and the\n`_fs` mirror is `null` exactly when `due_date` is. The invoice and the bill\nboth refine with it, so neither can drift to its own spelling again.",
+          "doc": "**One empty `due_date` on every billing document** (billing ruling 274;\nruling 204's explicit empty): `null` for none, never an absent key, and the\n`_fs` mirror is `null` exactly when `due_date` is. And **a due date is never\nbefore the document's date** ({@link isDueBeforeDate}, manager#928). The invoice\nand the bill both refine with it, so neither can drift to its own spelling again.",
           "paramTags": [],
           "returnsTag": null
         },
@@ -10863,6 +10863,14 @@
           "name": "isDividerItemType",
           "signature": "isDividerItemType(type: string): type is DividerItemType",
           "doc": "Whether an item type is a structural divider — the complement of {@link isLineItemType}.",
+          "paramTags": [],
+          "returnsTag": null
+        },
+        {
+          "kind": "function",
+          "name": "isDueBeforeDate",
+          "signature": "isDueBeforeDate(date: string, dueDate: string | null): boolean",
+          "doc": "Whether a billing document is due before its own date (manager#928). Compared\nas **Chicago calendar days**, never as text or instants, so the offset and time\nof day either value carries do not matter. The same day is allowed, and so is\nno due date.\n\nThe one author of the rule: {@link checkDueDate} and {@link checkDueDateInput}\nrefuse with it, and the manager's billing page asks it before saving.",
           "paramTags": [],
           "returnsTag": null
         },
@@ -12258,7 +12266,7 @@
         {
           "kind": "interface",
           "name": "DueDateCarrier",
-          "declaration": "interface DueDateCarrier {\n  due_date: string | null;\n  due_date_fs: FirestoreTimestampType | null;\n}",
+          "declaration": "interface DueDateCarrier {\n  date: string;\n  due_date: string | null;\n  due_date_fs: FirestoreTimestampType | null;\n}",
           "doc": "The billing fields {@link checkDueDate} reads."
         },
         {
@@ -13047,7 +13055,15 @@
           "kind": "function",
           "name": "checkDueDate",
           "signature": "checkDueDate(doc: DueDateCarrier, ctx: z.RefinementCtx): void",
-          "doc": "**One empty `due_date` on every billing document** (billing ruling 274;\nruling 204's explicit empty): `null` for none, never an absent key, and the\n`_fs` mirror is `null` exactly when `due_date` is. The invoice and the bill\nboth refine with it, so neither can drift to its own spelling again.",
+          "doc": "**One empty `due_date` on every billing document** (billing ruling 274;\nruling 204's explicit empty): `null` for none, never an absent key, and the\n`_fs` mirror is `null` exactly when `due_date` is. And **a due date is never\nbefore the document's date** ({@link isDueBeforeDate}, manager#928). The invoice\nand the bill both refine with it, so neither can drift to its own spelling again.",
+          "paramTags": [],
+          "returnsTag": null
+        },
+        {
+          "kind": "function",
+          "name": "checkDueDateInput",
+          "signature": "checkDueDateInput(input: typeLiteral, ctx: z.RefinementCtx): void",
+          "doc": "{@link checkDueDate}'s date rule for a create or update INPUT, which may state\neither date alone. It compares only what the input states: one date sent by\nitself is compared with the stored other by the document schema, at the write.",
           "paramTags": [],
           "returnsTag": null
         },
@@ -13181,6 +13197,14 @@
           "name": "isDividerItemType",
           "signature": "isDividerItemType(type: string): type is DividerItemType",
           "doc": "Whether an item type is a structural divider — the complement of {@link isLineItemType}.",
+          "paramTags": [],
+          "returnsTag": null
+        },
+        {
+          "kind": "function",
+          "name": "isDueBeforeDate",
+          "signature": "isDueBeforeDate(date: string, dueDate: string | null): boolean",
+          "doc": "Whether a billing document is due before its own date (manager#928). Compared\nas **Chicago calendar days**, never as text or instants, so the offset and time\nof day either value carries do not matter. The same day is allowed, and so is\nno due date.\n\nThe one author of the rule: {@link checkDueDate} and {@link checkDueDateInput}\nrefuse with it, and the manager's billing page asks it before saving.",
           "paramTags": [],
           "returnsTag": null
         },

@@ -16,6 +16,7 @@ import {
   COA_ASSET_CODES,
   CreatePurchaseBillInput,
   CreatePurchaseCreditInput,
+  UpdatePurchaseBillInput,
   CreatePurchaseInput,
   type PurchaseServiceItem,
   PurchaseServiceItemSchema,
@@ -1183,6 +1184,27 @@ Deno.test("CreatePurchaseBillInput: the invoice's create shape — every purchas
   assertEquals(issuePaths(CreatePurchaseBillInput, { ...link, items: [pick("testpurch30000000000")] }), ["items.0.uid_source"]);
   assertEquals(issuePaths(CreatePurchaseBillInput, { ...link, items: [{ path_source_item: [iuid(1)], quantity: 3 }] }), ["items.0.uid_source"]);
   assertEquals(issuePaths(CreatePurchaseBillInput, { ...link, items: [] }), ["items"]);
+});
+
+Deno.test("a bill is never due before its date, stored or sent (manager#928)", () => {
+  const date = "2026-12-28T00:00:00.000-06:00";
+  const good = "2027-01-20T00:00:00.000-06:00";
+  const bad = "2026-01-20T00:00:00.000-06:00";
+  for (const origin of [{ origin: "pushed" }, { origin: "linked", xero_id: XERO_ID }]) {
+    assertEquals(issuePaths(PurchaseBillSchema, bill({ ...origin, date, due_date: good })), []);
+    assertEquals(issuePaths(PurchaseBillSchema, bill({ ...origin, date, due_date: date })), [], "the same day");
+    assertEquals(issuePaths(PurchaseBillSchema, bill({ ...origin, date, due_date: bad })), ["due_date"]);
+  }
+
+  const push = { mode: "push", query_by_purchases: ["testpurch10000000000"], uuid_session: SESSION };
+  assertEquals(issuePaths(CreatePurchaseBillInput, { ...push, date, due_date: good }), []);
+  assertEquals(issuePaths(CreatePurchaseBillInput, { ...push, date, due_date: bad }), ["due_date"]);
+
+  assertEquals(issuePaths(UpdatePurchaseBillInput, { version: 1, date, due_date: good }), []);
+  assertEquals(issuePaths(UpdatePurchaseBillInput, { version: 1, date, due_date: bad }), ["due_date"]);
+  // One date alone is compared with the stored other at the write, not here.
+  assertEquals(issuePaths(UpdatePurchaseBillInput, { version: 1, date }), []);
+  assertEquals(issuePaths(UpdatePurchaseBillInput, { version: 1, due_date: bad }), []);
 });
 
 Deno.test("a charge item input stays STRICT inside the push input — an unknown key is a 400, not dropped", () => {
