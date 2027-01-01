@@ -85,7 +85,13 @@ export interface Contact extends NameParts {
    */
   alternate_names: string[];
   crms_id?: number;
-  /** In order: **the first entry is the primary email.** Nothing else marks it. */
+  /**
+   * In order: **the first entry is the primary email.** Nothing else marks it.
+   *
+   * **An address is on at most one contact**: the API refuses a second, because a
+   * verified address lets a login claim the contact that holds it. One that several
+   * people share goes on the organization (`Organization.emails`).
+   */
   emails: string[];
   /** In order, as {@link Contact.emails}: the first entry is the primary number. */
   phones: string[];

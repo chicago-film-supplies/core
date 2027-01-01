@@ -99,6 +99,9 @@ function coverageSources(): Map<z.ZodType, string> {
   for (const [key, value] of Object.entries(barrel)) {
     if (!/Input$/.test(key)) continue;
     if (!isZodSchema(value)) continue;
+    // A single FIELD exported on its own (`EmailAddressInput`), not a request body:
+    // the walker is handed documents. Every body holding it is walked as itself.
+    if (collectLeafPaths(value).leaves.every((leaf) => leaf.path === "")) continue;
     if (!out.has(value)) out.set(value, key);
   }
 

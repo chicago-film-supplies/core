@@ -313,6 +313,12 @@ export const DOMAIN_EVENT_MSGS = [
   // record is how it gets noticed until depreciation re-bases it
   // (api-cloudrun#1388). `warn`. `{ uid_purchase, uid_product, stranded_cents }`.
   "purchase_landed_cost_stranded",
+  // The lookup for likely duplicates failed while a contact or an organization was
+  // being saved (api-cloudrun#1642). The save goes ahead without the warning, so
+  // this line is the only trace. `warn`. UIDS ONLY, never the name or phone that was
+  // looked up: `{ uid_contact | uid_organization, error_message }`. Emitted by
+  // api-cloudrun's duplicate finder.
+  "possible_duplicates_failed",
 ] as const;
 
 /** Discriminated msg union for Domain-archetype log records. */

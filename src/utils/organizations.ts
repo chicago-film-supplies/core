@@ -260,9 +260,9 @@ export function computeOrganizationNode(
  * a whole document at once. An empty array means the node is well-formed.
  */
 export function validateOrganizationTree(
-  node: Pick<Organization, "uid" | "path" | "uid_department_type" | "merged_to">,
+  node: Pick<Organization, "uid" | "path" | "uid_department_type" | "merged_to" | "individual">,
   parent: Pick<Organization, "uid" | "path"> | null,
-  siblings: readonly Pick<Organization, "uid" | "path" | "uid_department_type" | "merged_to">[],
+  siblings: readonly Pick<Organization, "uid" | "path" | "uid_department_type" | "merged_to" | "individual">[],
 ): string[] {
   const violations: string[] = [];
   const path = node.path;
@@ -292,11 +292,14 @@ export function validateOrganizationTree(
   //     so a live node may take that name again. Skipping only the sibling
   //     side would still refuse the TOMBSTONE's own write, and a parent rename
   //     cascades into it.
+  //
+  //     **An INDIVIDUAL takes no part in 6 on either side**: two people may share a
+  //     name. Only a root is one, and roots are siblings of each other here.
   const nodeIsTombstone = isOrgTombstone(node);
-  if (!own.derived && !nodeIsTombstone) {
+  if (!own.derived && !nodeIsTombstone && !node.individual) {
     const clash = siblings.find((sib) => {
       if (sib.uid === node.uid || sib.path === undefined || sib.path.length !== path.length) return false;
-      if (isOrgTombstone(sib)) return false;
+      if (isOrgTombstone(sib) || sib.individual) return false;
       const sibOwn = sib.path[sib.path.length - 1];
       return !sibOwn.derived && foldName(sibOwn.name) === foldName(own.name);
     });

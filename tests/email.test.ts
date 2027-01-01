@@ -22,6 +22,20 @@ Deno.test("an input email still refuses what is not an address", () => {
   assertEquals(EmailAddressInput.safeParse("  ").success, false);
 });
 
+Deno.test("a stored email refuses a capital rather than converting it", () => {
+  assertEquals(Email.safeParse("jane@x.com").success, true);
+  const capital = Email.safeParse("Jane@x.com");
+  assertEquals(capital.success, false);
+  assertEquals(capital.error?.issues.map((i) => i.message), ["An email address is stored in lower case"]);
+  assertEquals(Email.safeParse(" jane@x.com").success, false);
+});
+
+Deno.test("an email is still published and recognised as an email", () => {
+  // `.lowercase()` alone publishes `format: "lowercase"`.
+  assertEquals(z.toJSONSchema(Email).format, "email");
+  assertEquals(z.toJSONSchema(EmailAddressInput, { io: "input" }).format, "email");
+});
+
 Deno.test("a list refuses two entries that are one address", () => {
   const result = EmailListInput.safeParse(["jane@x.com", "Jane@X.com "]);
   assertEquals(result.success, false);

@@ -1164,12 +1164,19 @@ export const TEMPLATE_HELPER_DENYLIST: Record<string, string[]> = {
     "combineContacts",
     "combineOrganizationContacts",
     "contactMergeRefusal",
+    "phoneIdentity",
   ],
   // Comparison and write-path helpers. Alternates are printed on no document.
   "contact-name": [
     "foldPersonName",
     "splitFullName",
     "withoutOwnName",
+  ],
+  // Compares two records for a duplicate warning. A render holds one document.
+  "duplicate-match": [
+    "contactMatchReasons",
+    "editDistance",
+    "organizationNameMatch",
   ],
   // Write-path: it reads what an operator typed. A document holds the finished
   // number, and `formatPhone` beside it is what a template prints it with.

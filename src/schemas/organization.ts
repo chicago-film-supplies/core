@@ -137,7 +137,8 @@ export interface Organization {
   /**
    * `foldName` of this node's OWN name, `path.at(-1).name`. Written only by
    * `computeOrganizationNode`, beside the `path` it is derived from. The guard on
-   * top-level names looks it up by equality, then keeps the live roots.
+   * top-level names looks it up by equality, then keeps the live roots that are
+   * not an {@link Organization.individual}.
    */
   name_key: string;
   /**
@@ -342,9 +343,12 @@ export interface Organization {
   query_by_roles: string[];
   /**
    * A person ordering for themselves, not a business: a ROOT in their own name
-   * (invariant 15). Staff filter on it, and the duplicate check does not treat
-   * two people with one name as one customer. Set only by the customer route;
-   * staff may clear it, and a move under a parent clears it.
+   * (invariant 15). Staff filter on it, and set or clear it; a move under a
+   * parent clears it.
+   *
+   * An individual neither holds a unique name nor is refused one: two people may
+   * share it. Their Xero contact is named with their number, because Xero refuses
+   * two active contacts with one name.
    */
   individual: boolean;
   /**

@@ -332,7 +332,7 @@ const createOrganizationRules: CollectionRule[] = [
 const createOrganizationTransaction: TransactionDefinition = {
   id: "create-organization",
   description:
-    "Creates an organization with bidirectional contact cross-references and a cowritten default thread. CRMS + Xero sync runs pre/post-transaction.",
+    "Creates an organization with bidirectional contact cross-references and a cowritten default thread. Xero sync runs pre/post-transaction. A contact created with it is refused if its email is already on another contact.",
   steps: [
     "create-org:org-to-contacts",
     "create-org:node-to-tree",
@@ -714,7 +714,7 @@ const organizationActivityStampTransaction: TransactionDefinition = {
 const updateOrganizationTransaction: TransactionDefinition = {
   id: "update-organization",
   description:
-    "Updates an organization with name/billing/tax cascades to its subtree's live orders, invoices and their order-derived children. A contact edge stores the organization's uid alone, so a rename has nothing to carry to it; a membership change co-writes both sides of the edge. Xero sync post-transaction.",
+    "Updates an organization with name/billing/tax cascades to its subtree's live orders, invoices and their order-derived children. A contact edge stores the organization's uid alone, so a rename has nothing to carry to it; a membership change co-writes both sides of the edge. A contact created with it is refused if its email is already on another contact. Xero sync post-transaction.",
   steps: [
     "update-org:name-to-orders",
     "update-org:billing-to-orders",

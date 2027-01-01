@@ -7,9 +7,11 @@
  * {@link foldName} is the rule. Its result is stored as `name_key`, and the API's
  * uniqueness guard looks the key up by equality.
  *
- * ⚠️ **Person names do not use it.** `foldPersonName` (`core/src/schemas/common.ts`) only trims and
- * lower-cases: "O'Brien" and "O Brien" may be two people, and nothing requires a
- * person's name to be unique.
+ * ⚠️ **No person's name is stored or refused by it.** `foldPersonName`
+ * (`core/src/schemas/common.ts`) decides that, and only trims and lower-cases:
+ * "O'Brien" and "O Brien" may be two people, and nothing requires a person's name to
+ * be unique. For a person, `foldName` only suggests a likely duplicate
+ * (`core/src/utils/duplicate-match.ts`).
  *
  * @module
  */

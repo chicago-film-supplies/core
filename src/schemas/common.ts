@@ -539,11 +539,21 @@ export const TimestampFields: {
 /**
  * A STORED email address, with format and length constraints.
  *
- * It checks and never converts, for the reason {@link Phone} gives. Inputs take
+ * It checks and never converts, for the reason {@link Phone} gives: a capital is
+ * refused, because every lookup matches the address exactly. Inputs take
  * {@link EmailAddressInput}, which stores the {@link normalizeEmail} form; a writer
  * with no input schema (a script, an import) calls `normalizeEmail` itself.
+ *
+ * ⚠️ `.lowercase()` only checks; `.toLowerCase()` would convert. It also changes the
+ * published format to `lowercase`, so `.meta()` states `email` again. `z.email()`
+ * stays first: its `def.format` is how a column or a fixture recognises an email.
  */
-export const Email: z.ZodType<string> = z.email("Must be a valid email address").min(5).max(254).meta({ pii: "mask" });
+export const Email: z.ZodType<string, string> = z
+  .email("Must be a valid email address")
+  .min(5)
+  .max(254)
+  .lowercase("An email address is stored in lower case")
+  .meta({ pii: "mask", format: "email" });
 
 /**
  * The ONE form of an email address: trimmed and lower-cased, so `Jane@X.com ` and
@@ -573,7 +583,7 @@ export const EmailAddressInput: z.ZodType<string> = z
     description: "An email address. Stored trimmed and lower-cased.",
   })
   .transform(normalizeEmail)
-  .pipe(z.email("Must be a valid email address").min(5).max(254))
+  .pipe(Email)
   .meta({ pii: "mask" });
 
 /**
@@ -620,7 +630,7 @@ export const EmailListInput: z.ZodType<string[]> = z.array(EmailAddressInput).su
  * column by testing whether the path `includes("phone")`. (An email needs no
  * such marker: `z.email()` has its own `format`.)
  */
-export const Phone: z.ZodType<string> = z
+export const Phone: z.ZodType<string, string> = z
   .e164("Phone number must be in E.164 form, e.g. +13125550142")
   .meta({ pii: "mask", cell: "phone" });
 
@@ -643,7 +653,7 @@ export const PhoneInput: z.ZodType<string> = z
     ctx.addIssue({ code: "custom", message: PHONE_ERROR_MESSAGES[parsed.kind], params: { kind: parsed.kind } });
     return z.NEVER;
   })
-  .pipe(z.e164())
+  .pipe(Phone)
   .meta({ pii: "mask", cell: "phone" });
 
 /** A list of {@link PhoneInput}, refusing two entries that are one number. */
@@ -656,7 +666,11 @@ export const PhoneListInput: z.ZodType<string[]> = z.array(PhoneInput).superRefi
 });
 
 /**
- * The ONE comparison of two person names: trimmed and lower-cased.
+ * Whether two person names are STORED as the same name: trimmed and lower-cased.
+ * It decides what an alternate name or a synonym group may hold.
+ *
+ * `foldName` (`core/src/schemas/_name-key.ts`) is looser, and for a person it only
+ * suggests a likely duplicate (`core/src/utils/duplicate-match.ts`).
  *
  * ⚠️ `toLowerCase`, not `toLocaleLowerCase`: the answer must not depend on the
  * runtime's locale.

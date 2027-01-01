@@ -107,7 +107,7 @@ const createContactRules: CollectionRule[] = [
 const createContactTransaction: TransactionDefinition = {
   id: "create-contact",
   description:
-    "Creates a contact with bidirectional organization cross-references and a cowritten default thread. It never links a login: a login links to a contact only through create-user, update-user, complete-registration or claim-contact, so creating a contact can never repoint someone's account.",
+    "Creates a contact with bidirectional organization cross-references and a cowritten default thread. It never links a login: a login links to a contact only through create-user, update-user, complete-registration or claim-contact, so creating a contact can never repoint someone's account. An email already on another contact is refused.",
   steps: [
     "create-contact:contact-to-orgs",
     "cowrite-thread:contacts-to-thread",
@@ -315,7 +315,7 @@ const updateContactRules: CollectionRule[] = [
 const updateContactTransaction: TransactionDefinition = {
   id: "update-contact",
   description:
-    "Updates a contact with name cascades to organizations, linked user, and the destination contact snapshots of active orders and their fulfillments and unsettled invoices; the same phone cascade; and bidirectional org membership maintenance.",
+    "Updates a contact with name cascades to organizations, linked user, and the destination contact snapshots of active orders and their fulfillments and unsettled invoices; the same phone cascade; and bidirectional org membership maintenance. Adding an email already on another contact is refused.",
   steps: [
     "update-contact:name-to-orgs",
     "update-contact:name-to-orders",

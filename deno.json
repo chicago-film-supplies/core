@@ -90,6 +90,7 @@
     "./utils/dates": "./src/utils/dates.ts",
     "./utils/destinations": "./src/utils/destinations.ts",
     "./utils/documentDiff": "./src/utils/documentDiff.ts",
+    "./utils/duplicate-match": "./src/utils/duplicate-match.ts",
     "./utils/quantityAccounting": "./src/utils/quantityAccounting.ts",
     "./utils/billing-freeze": "./src/utils/billing-freeze.ts",
     "./utils/billing-remainder": "./src/utils/billing-remainder.ts",

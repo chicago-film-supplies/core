@@ -168,6 +168,9 @@ export const templateHelpers: Record<string, TemplateHelperEntry[]> = {
   "documentDiff": [
 
   ],
+  "duplicate-match": [
+
+  ],
   "feed": [
 
   ],

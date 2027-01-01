@@ -2685,8 +2685,14 @@
         {
           "kind": "variable",
           "name": "Email",
-          "declaration": "const Email: z.ZodType<string>;",
-          "doc": "A STORED email address, with format and length constraints.\n\nIt checks and never converts, for the reason {@link Phone} gives. Inputs take\n{@link EmailAddressInput}, which stores the {@link normalizeEmail} form; a writer\nwith no input schema (a script, an import) calls `normalizeEmail` itself."
+          "declaration": "const Email: z.ZodType<string, string>;",
+          "doc": "A STORED email address, with format and length constraints.\n\nIt checks and never converts, for the reason {@link Phone} gives: a capital is\nrefused, because every lookup matches the address exactly. Inputs take\n{@link EmailAddressInput}, which stores the {@link normalizeEmail} form; a writer\nwith no input schema (a script, an import) calls `normalizeEmail` itself.\n\n⚠️ `.lowercase()` only checks; `.toLowerCase()` would convert. It also changes the\npublished format to `lowercase`, so `.meta()` states `email` again. `z.email()`\nstays first: its `def.format` is how a column or a fixture recognises an email."
+        },
+        {
+          "kind": "variable",
+          "name": "EmailAddressInput",
+          "declaration": "const EmailAddressInput: z.ZodType<string>;",
+          "doc": "An email address as an INPUT takes it: any case, surrounding space allowed,\nstored in the {@link normalizeEmail} form.\n\nThe format is described on the inner string because the OpenAPI generator keeps\nonly the input side of a pipe."
         },
         {
           "kind": "interface",
@@ -6069,7 +6075,7 @@
         {
           "kind": "variable",
           "name": "Phone",
-          "declaration": "const Phone: z.ZodType<string>;",
+          "declaration": "const Phone: z.ZodType<string, string>;",
           "doc": "A STORED phone number: E.164, `+13125550142`.\n\nIt checks and never converts. `validateBeforeWrite` saves the object it was\ngiven rather than the parsed one, so a converting rule here would pass and\nstill store the unconverted text. Inputs take {@link PhoneInput}; a writer that\nhas no input schema (a script, an import) calls `parsePhone` itself.\n\nCarries `cell: \"phone\"` because a phone number is the one display type Zod\ncannot discriminate — it is a `z.string()` with a regex, structurally\nidentical to a subject line. Declared once, here, rather than recovered per\ncolumn by testing whether the path `includes(\"phone\")`. (An email needs no\nsuch marker: `z.email()` has its own `format`.)"
         },
         {
@@ -10592,7 +10598,7 @@
           "kind": "function",
           "name": "foldPersonName",
           "signature": "foldPersonName(name: string): string",
-          "doc": "The ONE comparison of two person names: trimmed and lower-cased.\n\n⚠️ `toLowerCase`, not `toLocaleLowerCase`: the answer must not depend on the\nruntime's locale.",
+          "doc": "Whether two person names are STORED as the same name: trimmed and lower-cased.\nIt decides what an alternate name or a synonym group may hold.\n\n`foldName` (`core/src/schemas/_name-key.ts`) is looser, and for a person it only\nsuggests a likely duplicate (`core/src/utils/duplicate-match.ts`).\n\n⚠️ `toLowerCase`, not `toLocaleLowerCase`: the answer must not depend on the\nruntime's locale.",
           "paramTags": [],
           "returnsTag": null
         },
@@ -12332,8 +12338,8 @@
         {
           "kind": "variable",
           "name": "Email",
-          "declaration": "const Email: z.ZodType<string>;",
-          "doc": "A STORED email address, with format and length constraints.\n\nIt checks and never converts, for the reason {@link Phone} gives. Inputs take\n{@link EmailAddressInput}, which stores the {@link normalizeEmail} form; a writer\nwith no input schema (a script, an import) calls `normalizeEmail` itself."
+          "declaration": "const Email: z.ZodType<string, string>;",
+          "doc": "A STORED email address, with format and length constraints.\n\nIt checks and never converts, for the reason {@link Phone} gives: a capital is\nrefused, because every lookup matches the address exactly. Inputs take\n{@link EmailAddressInput}, which stores the {@link normalizeEmail} form; a writer\nwith no input schema (a script, an import) calls `normalizeEmail` itself.\n\n⚠️ `.lowercase()` only checks; `.toLowerCase()` would convert. It also changes the\npublished format to `lowercase`, so `.meta()` states `email` again. `z.email()`\nstays first: its `def.format` is how a column or a fixture recognises an email."
         },
         {
           "kind": "variable",
@@ -12752,7 +12758,7 @@
         {
           "kind": "variable",
           "name": "Phone",
-          "declaration": "const Phone: z.ZodType<string>;",
+          "declaration": "const Phone: z.ZodType<string, string>;",
           "doc": "A STORED phone number: E.164, `+13125550142`.\n\nIt checks and never converts. `validateBeforeWrite` saves the object it was\ngiven rather than the parsed one, so a converting rule here would pass and\nstill store the unconverted text. Inputs take {@link PhoneInput}; a writer that\nhas no input schema (a script, an import) calls `parsePhone` itself.\n\nCarries `cell: \"phone\"` because a phone number is the one display type Zod\ncannot discriminate — it is a `z.string()` with a regex, structurally\nidentical to a subject line. Declared once, here, rather than recovered per\ncolumn by testing whether the path `includes(\"phone\")`. (An email needs no\nsuch marker: `z.email()` has its own `format`.)"
         },
         {
@@ -13256,7 +13262,7 @@
           "kind": "function",
           "name": "foldPersonName",
           "signature": "foldPersonName(name: string): string",
-          "doc": "The ONE comparison of two person names: trimmed and lower-cased.\n\n⚠️ `toLowerCase`, not `toLocaleLowerCase`: the answer must not depend on the\nruntime's locale.",
+          "doc": "Whether two person names are STORED as the same name: trimmed and lower-cased.\nIt decides what an alternate name or a synonym group may hold.\n\n`foldName` (`core/src/schemas/_name-key.ts`) is looser, and for a person it only\nsuggests a likely duplicate (`core/src/utils/duplicate-match.ts`).\n\n⚠️ `toLowerCase`, not `toLocaleLowerCase`: the answer must not depend on the\nruntime's locale.",
           "paramTags": [],
           "returnsTag": null
         },
@@ -20752,7 +20758,7 @@
         {
           "kind": "variable",
           "name": "DOMAIN_EVENT_MSGS",
-          "declaration": "const DOMAIN_EVENT_MSGS: \"afterOrderWrite_order_not_found\" | \"store_destination_no_default\" | \"after_order_write_no_changes\" | \"after_product_write_no_changes\" | \"after_product_write_not_found\" | \"after_product_write_skip_create\" | \"update_order_no_changes\" | \"order_invoice_count_high\" | \"invoice_created\" | \"invoice_updated\" | \"organization_check_failed\" | \"organization_no_xero_id\" | \"organization_xero_id_shared\" | \"organization_merged\" | \"contact_merged\" | \"destination_merged\" | \"item_path_invariant_failed\" | \"order_invoice_mirror_repaired\" | \"document_ref_mirror_repaired\" | \"cascade_converged\" | \"location_cascade_skip\" | \"location_reversal_skip\" | \"location_quantity_negative\" | \"stock_recalc_item_added\" | \"stock_recalc_item_modified\" | \"stock_recalc_item_removed\" | \"stock_recalc_items\" | \"stock_recalc_status_changed\" | \"stock_oversold\" | \"oos_overbilled\" | \"checkout_shelf_shortfall\" | \"custody_history_shortfall\" | \"substitution_custody_kept\" | \"fulfillment_custom_item_qty_override\" | \"fulfillment_sync_items_skipped_no_bookings\" | \"fulfillment_sync_frozen_rows\" | \"recurrence_horizon_failed\" | \"tax_priced_on_unreviewed_rate\" | \"invoice_sync_organization_kept\" | \"destination_pair_unjoined\" | \"purchase_landed_cost_stranded\"[];",
+          "declaration": "const DOMAIN_EVENT_MSGS: \"afterOrderWrite_order_not_found\" | \"store_destination_no_default\" | \"after_order_write_no_changes\" | \"after_product_write_no_changes\" | \"after_product_write_not_found\" | \"after_product_write_skip_create\" | \"update_order_no_changes\" | \"order_invoice_count_high\" | \"invoice_created\" | \"invoice_updated\" | \"organization_check_failed\" | \"organization_no_xero_id\" | \"organization_xero_id_shared\" | \"organization_merged\" | \"contact_merged\" | \"destination_merged\" | \"item_path_invariant_failed\" | \"order_invoice_mirror_repaired\" | \"document_ref_mirror_repaired\" | \"cascade_converged\" | \"location_cascade_skip\" | \"location_reversal_skip\" | \"location_quantity_negative\" | \"stock_recalc_item_added\" | \"stock_recalc_item_modified\" | \"stock_recalc_item_removed\" | \"stock_recalc_items\" | \"stock_recalc_status_changed\" | \"stock_oversold\" | \"oos_overbilled\" | \"checkout_shelf_shortfall\" | \"custody_history_shortfall\" | \"substitution_custody_kept\" | \"fulfillment_custom_item_qty_override\" | \"fulfillment_sync_items_skipped_no_bookings\" | \"fulfillment_sync_frozen_rows\" | \"recurrence_horizon_failed\" | \"tax_priced_on_unreviewed_rate\" | \"invoice_sync_organization_kept\" | \"destination_pair_unjoined\" | \"purchase_landed_cost_stranded\" | \"possible_duplicates_failed\"[];",
           "doc": "Msg literals this archetype absorbs."
         },
         {
@@ -24254,6 +24260,14 @@
           "doc": "Whether two contacts may merge, or why not.\n\n`different_users`: each is linked to its own user account, and a contact holds\none. Which account is the person's is the operator's to settle first.\n\n`too_many_alternate_names`: together they hold more than a contact may. Which to\ngive up is the operator's choice, so none is dropped for them.",
           "paramTags": [],
           "returnsTag": null
+        },
+        {
+          "kind": "function",
+          "name": "phoneIdentity",
+          "signature": "phoneIdentity(phone: string): string",
+          "doc": "One key for every spelling of one phone number. A value that is not a phone number is compared as written.",
+          "paramTags": [],
+          "returnsTag": null
         }
       ]
     },
@@ -24279,7 +24293,7 @@
           "kind": "function",
           "name": "foldPersonName",
           "signature": "foldPersonName(name: string): string",
-          "doc": "The ONE comparison of two person names: trimmed and lower-cased.\n\n⚠️ `toLowerCase`, not `toLocaleLowerCase`: the answer must not depend on the\nruntime's locale.",
+          "doc": "Whether two person names are STORED as the same name: trimmed and lower-cased.\nIt decides what an alternate name or a synonym group may hold.\n\n`foldName` (`core/src/schemas/_name-key.ts`) is looser, and for a person it only\nsuggests a likely duplicate (`core/src/utils/duplicate-match.ts`).\n\n⚠️ `toLowerCase`, not `toLocaleLowerCase`: the answer must not depend on the\nruntime's locale.",
           "paramTags": [],
           "returnsTag": null
         },
@@ -24907,6 +24921,54 @@
             }
           ],
           "returnsTag": "Entries keyed by the viewed document's own path keys; empty when the\nviewed document is not among `sources`"
+        }
+      ]
+    },
+    {
+      "entrypoint": "@cfs/core/utils/duplicate-match",
+      "moduleDoc": "Whether two records LOOK like one person or one customer, entered twice.\n\n```ts\nimport { contactMatchReasons, organizationNameMatch } from \"@cfs/core/utils/duplicate-match\";\n\ncontactMatchReasons(draft, stored, synonymGroups); // [\"phone\", \"name\"]\norganizationNameMatch(\"Acme Films\", \"Acme Films, LLC\"); // \"same\"\n```\n\n**A suggestion, never a refusal.** Two people share a name and an office shares\na phone, so a match is shown to a person, who decides. What may not be repeated\n(a contact's email, a top-level organization's name) is the API's to refuse.\n\nNames are compared by `foldName`, which is looser than `foldPersonName`:\n`foldPersonName` decides what is STORED as the same name.",
+      "symbols": [
+        {
+          "kind": "typeAlias",
+          "name": "ContactMatchInput",
+          "declaration": "type ContactMatchInput = Pick<Contact, \"first_name\" | \"last_name\" | \"alternate_names\" | \"phones\">;",
+          "doc": "The fields of a contact that are compared."
+        },
+        {
+          "kind": "typeAlias",
+          "name": "ContactMatchReason",
+          "declaration": "type ContactMatchReason = \"phone\" | \"name\";",
+          "doc": "What two contacts share. An email is not here: the API refuses a second holder."
+        },
+        {
+          "kind": "typeAlias",
+          "name": "OrganizationNameMatch",
+          "declaration": "type OrganizationNameMatch = \"same\" | \"starts_with\" | \"close\";",
+          "doc": "How alike two organization names are, closest first:\n\n- `same`: equal once case, accents, punctuation and a legal ending are dropped.\n- `starts_with`: one is the other with more words after it.\n- `close`: one or two letters differ."
+        },
+        {
+          "kind": "function",
+          "name": "contactMatchReasons",
+          "signature": "contactMatchReasons(a: ContactMatchInput, b: ContactMatchInput, groups: readonly Pick<NameSynonym, \"names\">[]): ContactMatchReason[]",
+          "doc": "Why two contacts look like one person; `[]` when they do not.\n\n- `phone`: they share a number.\n- `name`: the same first and last name. Middle names, accents and punctuation\n  are ignored, alternate names count, and so do two first names in one of\n  `groups`. A contact with only a first name matches nobody by it.",
+          "paramTags": [],
+          "returnsTag": null
+        },
+        {
+          "kind": "function",
+          "name": "editDistance",
+          "signature": "editDistance(a: string, b: string, cap: number): number",
+          "doc": "How many letters must be added, removed or changed to turn `a` into `b`\n(Levenshtein). It stops counting past `cap` and returns `cap + 1`.",
+          "paramTags": [],
+          "returnsTag": null
+        },
+        {
+          "kind": "function",
+          "name": "organizationNameMatch",
+          "signature": "organizationNameMatch(a: string, b: string): OrganizationNameMatch | null",
+          "doc": "How alike two organization names are, or `null` when they are not.",
+          "paramTags": [],
+          "returnsTag": null
         }
       ]
     },
@@ -32896,7 +32958,7 @@
         {
           "kind": "function",
           "name": "validateOrganizationTree",
-          "signature": "validateOrganizationTree(node: Pick<Organization, \"uid\" | \"path\" | \"uid_department_type\" | \"merged_to\">, parent: Pick<Organization, \"uid\" | \"path\"> | null, siblings: readonly Pick<Organization, \"uid\" | \"path\" | \"uid_department_type\" | \"merged_to\">[]): string[]",
+          "signature": "validateOrganizationTree(node: Pick<Organization, \"uid\" | \"path\" | \"uid_department_type\" | \"merged_to\" | \"individual\">, parent: Pick<Organization, \"uid\" | \"path\"> | null, siblings: readonly Pick<Organization, \"uid\" | \"path\" | \"uid_department_type\" | \"merged_to\" | \"individual\">[]): string[]",
           "doc": "The THREE tree invariants that need MORE than one document — 5, 6 and 6b.\n\n🔴 **The one-document invariants are NOT here, deliberately** — 1, 2, 3, 4,\nthe one-document half of 8, and 10, 11, 12, 13 live on `OrganizationSchema` as a\n`superRefine`, because they read one document and nothing else, and that\nindependence is what keeps this function honest. (7, the depth bound, is\nenforced where `path` is BUILT — {@link computeOrganizationNode} throws — so\nthere is nothing left for a validator to re-check.)\nInvariant 5 is a fixed-point check — *\"my path is my parent's path plus me\"* —\ndefined in terms of {@link computeOrganizationNode} and therefore only ever\nable to agree with it. It is safe **because** nine properties that hold\nindependently of the walk stand beside it. A guard that can only consult its\nown oracle is not a guard: that is exactly the shape that certified 79\nprovably-wrong item paths as clean, corpus-wide.\n\nReturns every violation rather than throwing on the first, so an audit reports\na whole document at once. An empty array means the node is well-formed.",
           "paramTags": [],
           "returnsTag": null

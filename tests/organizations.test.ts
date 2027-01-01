@@ -314,9 +314,9 @@ const rootNode = { uid: ROOT_ID, name: "Netflix Productions, LLC", derived: fals
 const projectNode = { uid: PROJECT_ID, name: "Saturn Return", derived: false };
 const deptNode = { uid: DEPT_ID, name: "Locations", derived: false };
 
-const rootDoc = { uid: ROOT_ID, path: [rootNode], uid_department_type: null };
-const projectDoc = { uid: PROJECT_ID, path: [rootNode, projectNode], uid_department_type: null };
-const deptDoc = { uid: DEPT_ID, path: [rootNode, projectNode, deptNode], uid_department_type: TYPE_ID };
+const rootDoc = { uid: ROOT_ID, path: [rootNode], uid_department_type: null, individual: false };
+const projectDoc = { uid: PROJECT_ID, path: [rootNode, projectNode], uid_department_type: null, individual: false };
+const deptDoc = { uid: DEPT_ID, path: [rootNode, projectNode, deptNode], uid_department_type: TYPE_ID, individual: false };
 
 Deno.test("computeOrganizationNode is the ONE author — path is [...parent.path, self]", () => {
   const root = computeOrganizationNode(rootNode, null);
@@ -435,7 +435,7 @@ Deno.test("validateOrganizationTree — invariant 5: the ancestors ARE the paren
 });
 
 Deno.test("validateOrganizationTree — invariant 6: sibling names are unique by foldName, among NON-derived siblings", () => {
-  const sibling = { uid: "ffffffffffffffffffff", path: [rootNode, projectNode, { uid: "ffffffffffffffffffff", name: "  locations ", derived: false }], uid_department_type: null };
+  const sibling = { uid: "ffffffffffffffffffff", path: [rootNode, projectNode, { uid: "ffffffffffffffffffff", name: "  locations ", derived: false }], uid_department_type: null, individual: false };
   const violations = validateOrganizationTree(deptDoc, projectDoc, [sibling]);
   assertEquals(violations.length, 1);
   assertEquals(violations[0].includes("already named"), true);
@@ -455,6 +455,7 @@ Deno.test("validateOrganizationTree — invariant 6b: department-type uniqueness
     uid: "ffffffffffffffffffff",
     path: [rootNode, projectNode, { uid: "ffffffffffffffffffff", name: "Transpo", derived: false }],
     uid_department_type: TYPE_ID,
+    individual: false,
   };
   const violations = validateOrganizationTree(deptDoc, projectDoc, [sibling]);
   assertEquals(violations.length, 1);
@@ -463,7 +464,7 @@ Deno.test("validateOrganizationTree — invariant 6b: department-type uniqueness
 
 Deno.test("validateOrganizationTree returns [] for an un-backfilled node rather than inventing findings", () => {
   // @ts-expect-error path is required on a stored organization
-  assertEquals(validateOrganizationTree({ uid: ROOT_ID, path: undefined, uid_department_type: null }, null, []), []);
+  assertEquals(validateOrganizationTree({ uid: ROOT_ID, path: undefined, uid_department_type: null, individual: false }, null, []), []);
 });
 
 // ── The completeness assertion — what REPLACED the ratchet ──────────────────
@@ -893,6 +894,7 @@ Deno.test("validateOrganizationTree 6 — a tombstone neither holds its name aga
     uid: "ffffffffffffffffffff",
     path: [rootNode, projectNode, { uid: "ffffffffffffffffffff", name: "Locations", derived: false }],
     uid_department_type: null,
+    individual: false,
     merged_to: HEAD_ID,
   };
   const liveTwin = { ...tombstone, merged_to: undefined };
@@ -904,11 +906,22 @@ Deno.test("validateOrganizationTree 6 — a tombstone neither holds its name aga
   assertEquals(validateOrganizationTree(tombstone, projectDoc, [deptDoc]), [], "the NODE side");
 });
 
+Deno.test("validateOrganizationTree 6 — an individual neither holds its name against another root nor is refused for it", () => {
+  const other = "ffffffffffffffffffff";
+  const twin = { ...rootDoc, uid: other, path: [{ ...rootNode, uid: other }] };
+  const person = { ...twin, individual: true };
+  // The discriminating half: two businesses with one name clash.
+  assertEquals(validateOrganizationTree(rootDoc, null, [twin]).length, 1);
+  assertEquals(validateOrganizationTree(rootDoc, null, [person]), [], "the SIBLING side");
+  assertEquals(validateOrganizationTree(person, null, [rootDoc]), [], "the NODE side");
+});
+
 Deno.test("validateOrganizationTree 6b — a tombstone does not hold its department type either, on either side", () => {
   const tombstone = {
     uid: "ffffffffffffffffffff",
     path: [rootNode, projectNode, { uid: "ffffffffffffffffffff", name: "Transpo", derived: false }],
     uid_department_type: TYPE_ID,
+    individual: false,
     merged_to: HEAD_ID,
   };
   assertEquals(validateOrganizationTree(deptDoc, projectDoc, [{ ...tombstone, merged_to: undefined }]).length, 1);

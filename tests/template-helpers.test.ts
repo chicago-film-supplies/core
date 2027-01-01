@@ -42,6 +42,7 @@ import * as priceFormulaUtils from "../src/utils/price-formulas.ts";
 import * as cardUtils from "../src/utils/cards.ts";
 import * as contentHashUtils from "../src/utils/contentHash.ts";
 import * as contactMergeUtils from "../src/utils/contact-merge.ts";
+import * as duplicateMatchUtils from "../src/utils/duplicate-match.ts";
 import * as contactNameUtils from "../src/utils/contact-name.ts";
 import * as dateUtils from "../src/utils/dates.ts";
 import * as destinationUtils from "../src/utils/destinations.ts";
@@ -149,6 +150,8 @@ const UTIL_MODULES: Record<string, Record<string, unknown>> = {
   // renders one document. Listed so the drift guard sees its exports.
   "contact-merge": contactMergeUtils,
   "contact-name": contactNameUtils,
+  // Compares two records for a duplicate warning. Listed for the same reason.
+  "duplicate-match": duplicateMatchUtils,
   phone: phoneUtils,
   // Test data shared with the manager's suite. It exports no function.
   "phone-cases": phoneCasesUtils,

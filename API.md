@@ -5690,12 +5690,29 @@ const EXCHANGE_DISPOSITIONS: "same_trip" | "send_now"[];
 
 A STORED email address, with format and length constraints.
 
-It checks and never converts, for the reason {@link Phone} gives. Inputs take
+It checks and never converts, for the reason {@link Phone} gives: a capital is
+refused, because every lookup matches the address exactly. Inputs take
 {@link EmailAddressInput}, which stores the {@link normalizeEmail} form; a writer
 with no input schema (a script, an import) calls `normalizeEmail` itself.
 
+⚠️ `.lowercase()` only checks; `.toLowerCase()` would convert. It also changes the
+published format to `lowercase`, so `.meta()` states `email` again. `z.email()`
+stays first: its `def.format` is how a column or a fixture recognises an email.
+
 ```ts
-const Email: z.ZodType<string>;
+const Email: z.ZodType<string, string>;
+```
+
+### `EmailAddressInput`
+
+An email address as an INPUT takes it: any case, surrounding space allowed,
+stored in the {@link normalizeEmail} form.
+
+The format is described on the inner string because the OpenAPI generator keeps
+only the input side of a pipe.
+
+```ts
+const EmailAddressInput: z.ZodType<string>;
 ```
 
 ### `EmailCodeAttempt`
@@ -12920,7 +12937,7 @@ column by testing whether the path `includes("phone")`. (An email needs no
 such marker: `z.email()` has its own `format`.)
 
 ```ts
-const Phone: z.ZodType<string>;
+const Phone: z.ZodType<string, string>;
 ```
 
 ### `PickSheet`
@@ -22179,7 +22196,11 @@ one: otherwise "---" and "!!!" would be one name.
 
 ### `foldPersonName(name: string): string`
 
-The ONE comparison of two person names: trimmed and lower-cased.
+Whether two person names are STORED as the same name: trimmed and lower-cased.
+It decides what an alternate name or a synonym group may hold.
+
+`foldName` (`core/src/schemas/_name-key.ts`) is looser, and for a person it only
+suggests a likely duplicate (`core/src/utils/duplicate-match.ts`).
 
 ⚠️ `toLowerCase`, not `toLocaleLowerCase`: the answer must not depend on the
 runtime's locale.
@@ -24656,12 +24677,17 @@ interface DueDateCarrier {
 
 A STORED email address, with format and length constraints.
 
-It checks and never converts, for the reason {@link Phone} gives. Inputs take
+It checks and never converts, for the reason {@link Phone} gives: a capital is
+refused, because every lookup matches the address exactly. Inputs take
 {@link EmailAddressInput}, which stores the {@link normalizeEmail} form; a writer
 with no input schema (a script, an import) calls `normalizeEmail` itself.
 
+⚠️ `.lowercase()` only checks; `.toLowerCase()` would convert. It also changes the
+published format to `lowercase`, so `.meta()` states `email` again. `z.email()`
+stays first: its `def.format` is how a column or a fixture recognises an email.
+
 ```ts
-const Email: z.ZodType<string>;
+const Email: z.ZodType<string, string>;
 ```
 
 ### `EmailAddressInput`
@@ -25755,7 +25781,7 @@ column by testing whether the path `includes("phone")`. (An email needs no
 such marker: `z.email()` has its own `format`.)
 
 ```ts
-const Phone: z.ZodType<string>;
+const Phone: z.ZodType<string, string>;
 ```
 
 ### `PhoneInput`
@@ -26623,7 +26649,11 @@ A row's `exchanged_for` entries, with absent read as none.
 
 ### `foldPersonName(name: string): string`
 
-The ONE comparison of two person names: trimmed and lower-cased.
+Whether two person names are STORED as the same name: trimmed and lower-cased.
+It decides what an alternate name or a synonym group may hold.
+
+`foldName` (`core/src/schemas/_name-key.ts`) is looser, and for a person it only
+suggests a likely duplicate (`core/src/utils/duplicate-match.ts`).
 
 ⚠️ `toLowerCase`, not `toLocaleLowerCase`: the answer must not depend on the
 runtime's locale.
@@ -42776,7 +42806,7 @@ type CloudTaskEventMsg = indexedAccess;
 Msg literals this archetype absorbs.
 
 ```ts
-const DOMAIN_EVENT_MSGS: "afterOrderWrite_order_not_found" | "store_destination_no_default" | "after_order_write_no_changes" | "after_product_write_no_changes" | "after_product_write_not_found" | "after_product_write_skip_create" | "update_order_no_changes" | "order_invoice_count_high" | "invoice_created" | "invoice_updated" | "organization_check_failed" | "organization_no_xero_id" | "organization_xero_id_shared" | "organization_merged" | "contact_merged" | "destination_merged" | "item_path_invariant_failed" | "order_invoice_mirror_repaired" | "document_ref_mirror_repaired" | "cascade_converged" | "location_cascade_skip" | "location_reversal_skip" | "location_quantity_negative" | "stock_recalc_item_added" | "stock_recalc_item_modified" | "stock_recalc_item_removed" | "stock_recalc_items" | "stock_recalc_status_changed" | "stock_oversold" | "oos_overbilled" | "checkout_shelf_shortfall" | "custody_history_shortfall" | "substitution_custody_kept" | "fulfillment_custom_item_qty_override" | "fulfillment_sync_items_skipped_no_bookings" | "fulfillment_sync_frozen_rows" | "recurrence_horizon_failed" | "tax_priced_on_unreviewed_rate" | "invoice_sync_organization_kept" | "destination_pair_unjoined" | "purchase_landed_cost_stranded"[];
+const DOMAIN_EVENT_MSGS: "afterOrderWrite_order_not_found" | "store_destination_no_default" | "after_order_write_no_changes" | "after_product_write_no_changes" | "after_product_write_not_found" | "after_product_write_skip_create" | "update_order_no_changes" | "order_invoice_count_high" | "invoice_created" | "invoice_updated" | "organization_check_failed" | "organization_no_xero_id" | "organization_xero_id_shared" | "organization_merged" | "contact_merged" | "destination_merged" | "item_path_invariant_failed" | "order_invoice_mirror_repaired" | "document_ref_mirror_repaired" | "cascade_converged" | "location_cascade_skip" | "location_reversal_skip" | "location_quantity_negative" | "stock_recalc_item_added" | "stock_recalc_item_modified" | "stock_recalc_item_removed" | "stock_recalc_items" | "stock_recalc_status_changed" | "stock_oversold" | "oos_overbilled" | "checkout_shelf_shortfall" | "custody_history_shortfall" | "substitution_custody_kept" | "fulfillment_custom_item_qty_override" | "fulfillment_sync_items_skipped_no_bookings" | "fulfillment_sync_frozen_rows" | "recurrence_horizon_failed" | "tax_priced_on_unreviewed_rate" | "invoice_sync_organization_kept" | "destination_pair_unjoined" | "purchase_landed_cost_stranded" | "possible_duplicates_failed"[];
 ```
 
 ### `DmarcAggregateLogRecord`
@@ -49223,6 +49253,10 @@ one. Which account is the person's is the operator's to settle first.
 `too_many_alternate_names`: together they hold more than a contact may. Which to
 give up is the operator's choice, so none is dropped for them.
 
+### `phoneIdentity(phone: string): string`
+
+One key for every spelling of one phone number. A value that is not a phone number is compared as written.
+
 ## `@cfs/core/utils/contact-name`
 
 Contact name helpers — the split rule and its inverse, in one module.
@@ -49275,7 +49309,11 @@ stored document and `ActorRef.name` is computed by passing through here.
 
 ### `foldPersonName(name: string): string`
 
-The ONE comparison of two person names: trimmed and lower-cased.
+Whether two person names are STORED as the same name: trimmed and lower-cased.
+It decides what an alternate name or a synonym group may hold.
+
+`foldName` (`core/src/schemas/_name-key.ts`) is looser, and for a person it only
+suggests a likely duplicate (`core/src/utils/duplicate-match.ts`).
 
 ⚠️ `toLowerCase`, not `toLocaleLowerCase`: the answer must not depend on the
 runtime's locale.
@@ -50375,6 +50413,70 @@ field comparers are unchanged.
 
 **Returns** — Entries keyed by the viewed document's own path keys; empty when the
 viewed document is not among `sources`
+
+## `@cfs/core/utils/duplicate-match`
+
+Whether two records LOOK like one person or one customer, entered twice.
+
+```ts
+import { contactMatchReasons, organizationNameMatch } from "@cfs/core/utils/duplicate-match";
+
+contactMatchReasons(draft, stored, synonymGroups); // ["phone", "name"]
+organizationNameMatch("Acme Films", "Acme Films, LLC"); // "same"
+```
+
+**A suggestion, never a refusal.** Two people share a name and an office shares
+a phone, so a match is shown to a person, who decides. What may not be repeated
+(a contact's email, a top-level organization's name) is the API's to refuse.
+
+Names are compared by `foldName`, which is looser than `foldPersonName`:
+`foldPersonName` decides what is STORED as the same name.
+
+### `ContactMatchInput`
+
+The fields of a contact that are compared.
+
+```ts
+type ContactMatchInput = Pick<Contact, "first_name" | "last_name" | "alternate_names" | "phones">;
+```
+
+### `ContactMatchReason`
+
+What two contacts share. An email is not here: the API refuses a second holder.
+
+```ts
+type ContactMatchReason = "phone" | "name";
+```
+
+### `OrganizationNameMatch`
+
+How alike two organization names are, closest first:
+
+- `same`: equal once case, accents, punctuation and a legal ending are dropped.
+- `starts_with`: one is the other with more words after it.
+- `close`: one or two letters differ.
+
+```ts
+type OrganizationNameMatch = "same" | "starts_with" | "close";
+```
+
+### `contactMatchReasons(a: ContactMatchInput, b: ContactMatchInput, groups: readonly Pick<NameSynonym, "names">[]): ContactMatchReason[]`
+
+Why two contacts look like one person; `[]` when they do not.
+
+- `phone`: they share a number.
+- `name`: the same first and last name. Middle names, accents and punctuation
+  are ignored, alternate names count, and so do two first names in one of
+  `groups`. A contact with only a first name matches nobody by it.
+
+### `editDistance(a: string, b: string, cap: number): number`
+
+How many letters must be added, removed or changed to turn `a` into `b`
+(Levenshtein). It stops counting past `cap` and returns `cap + 1`.
+
+### `organizationNameMatch(a: string, b: string): OrganizationNameMatch | null`
+
+How alike two organization names are, or `null` when they are not.
 
 ## `@cfs/core/utils/quantityAccounting`
 
@@ -65078,7 +65180,7 @@ and the audit calls it on what is stored.
 Returns every violation. An empty array means the link is consistent. A live
 node with a `null` head is trivially consistent.
 
-### `validateOrganizationTree(node: Pick<Organization, "uid" | "path" | "uid_department_type" | "merged_to">, parent: Pick<Organization, "uid" | "path"> | null, siblings: readonly Pick<Organization, "uid" | "path" | "uid_department_type" | "merged_to">[]): string[]`
+### `validateOrganizationTree(node: Pick<Organization, "uid" | "path" | "uid_department_type" | "merged_to" | "individual">, parent: Pick<Organization, "uid" | "path"> | null, siblings: readonly Pick<Organization, "uid" | "path" | "uid_department_type" | "merged_to" | "individual">[]): string[]`
 
 The THREE tree invariants that need MORE than one document — 5, 6 and 6b.
 

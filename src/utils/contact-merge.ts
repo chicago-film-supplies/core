@@ -62,8 +62,8 @@ export function contactMergeRefusal(
 }
 
 
-/** Two spellings of one phone number. A value that is not a phone number is compared as written. */
-function phoneIdentity(phone: string): string {
+/** One key for every spelling of one phone number. A value that is not a phone number is compared as written. */
+export function phoneIdentity(phone: string): string {
   const parsed = parsePhone(phone);
   return parsed.ok ? parsed.value : phone.trim();
 }

@@ -613,6 +613,7 @@ export {
   DocRefInput,
   DocSource,
   Email,
+  EmailAddressInput,
   normalizeEmail,
   NewPassword,
   Phone,
