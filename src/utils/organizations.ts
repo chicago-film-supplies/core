@@ -8,12 +8,15 @@ import {
   type AddressType,
   type FirestoreTimestampType,
   type DocumentOrganizationSnapshotType,
+  deriveName,
   foldName,
   type JurisdictionType,
+  type NamePartsInput,
   ORG_LEVELS,
   type OrgLevel,
   type OrgPathNodeType,
   type Organization,
+  type OrganizationContactType,
 } from "../schemas/mod.ts";
 
 /**
@@ -128,13 +131,141 @@ export function derivedProjectOf<T extends Pick<Organization, "uid" | "path">>(
   nodes: readonly T[],
   orgUid: string,
 ): T | null {
-  return nodes.find((node) => node.uid !== orgUid && orgParentUid(node) === orgUid && isOrgDerived(node)) ?? null;
+  return orgChildren(nodes, orgUid, { live: false }).find(isOrgDerived) ?? null;
 }
 
 /** This node's OWN name — one segment, not the composed label. */
 export function orgOwnName(node: Pick<Organization, "path">): string {
   const path = node.path;
   return path[path.length - 1].name;
+}
+
+/** What {@link orgSlots} answers: the entry an operator named at each level, or `null`. */
+export interface OrgSlots {
+  organization: OrgPathNodeType | null;
+  project: OrgPathNodeType | null;
+  department: OrgPathNodeType | null;
+}
+
+/**
+ * A path as the three slots an organization picker shows. An empty path (a draft)
+ * answers three `null`s.
+ *
+ * ⚠️ **A derived `(default)` entry answers `null`**: nobody named it, and every
+ * label drops it. A caller that needs the node a department hangs from asks
+ * {@link orgParentUid}, never `project.uid`.
+ */
+export function orgSlots(path: readonly OrgPathNodeType[]): OrgSlots {
+  const named = (index: number): OrgPathNodeType | null => {
+    const entry = path[index];
+    return entry === undefined || entry.derived ? null : entry;
+  };
+  return { organization: named(0), project: named(1), department: named(2) };
+}
+
+/** What a walk over a list of tree rows reads from each one. */
+export type OrgTreeRow = Pick<Organization, "uid" | "path" | "merged_to">;
+
+/**
+ * The direct children of `uid` among `rows`, in the order given.
+ *
+ * `live: true` leaves out tombstones ({@link isOrgTombstone}), which stay under
+ * their old parent. It is required because both answers are in use: a list shows a
+ * merged-away department, while a name check or a merge must not count it. ⚠️ A row
+ * read without `merged_to` always passes as live.
+ */
+export function orgChildren<T extends OrgTreeRow>(
+  rows: readonly T[],
+  uid: string,
+  { live }: { live: boolean },
+): T[] {
+  return rows.filter((row) => row.uid !== uid && orgParentUid(row) === uid && !(live && isOrgTombstone(row)));
+}
+
+/**
+ * Every node below `uid` among `rows`, at any depth and never `uid` itself, in the
+ * order given. `live` as in {@link orgChildren}: it judges each row alone, so a live
+ * node under a tombstone is still returned.
+ */
+export function orgDescendants<T extends OrgTreeRow>(
+  rows: readonly T[],
+  uid: string,
+  { live }: { live: boolean },
+): T[] {
+  return rows.filter((row) =>
+    row.uid !== uid && row.path.some((entry) => entry.uid === uid) && !(live && isOrgTombstone(row))
+  );
+}
+
+/**
+ * The levels a node AT `level` may hang under: every level above it, and none for an
+ * organization. So a department may be asked to hang under a customer.
+ *
+ * ⚠️ **Pass the level the node will HAVE, not the one it has now**: a customer moved
+ * under another becomes a project. And this answers for the node alone. Whether what
+ * hangs below it still fits is {@link rehangOrgPath}'s refusal, per descendant.
+ */
+export function orgParentLevels(level: OrgLevel): readonly OrgLevel[] {
+  return ORG_LEVELS.slice(0, ORG_LEVELS.indexOf(level));
+}
+
+/**
+ * Does this node INHERIT its billing address and both tax axes, rather than state
+ * them? A department does, and so does a derived `(default)` placeholder: the nodes
+ * on which `OrganizationSchema` refuses a stated value (invariants 10 to 12).
+ *
+ * A DRAFT has no `path` yet, so naming a department type also answers `true`: only a
+ * department may carry one (invariant 8). No node answers `false`.
+ */
+export function inheritsFromParent(
+  node: Partial<Pick<Organization, "path" | "uid_department_type">> | null | undefined,
+): boolean {
+  if (!node) return false;
+  if (node.uid_department_type != null) return true;
+  const { path } = node;
+  return path !== undefined && path.length > 0 && (isOrgDerived({ path }) || isOrgDepartment({ path }));
+}
+
+/**
+ * The uids a roll-up over `nodes` reads, sorted and unique.
+ *
+ * With `throughMerges`, every LIVE node also brings its `merged_from`, because money a
+ * merge could not move still names the merged-away organization. 🔴 **Only a reader
+ * that sums or lists money asks for that**: never one that scopes a write, a cascade or
+ * a Xero allocation. A tombstone widens nothing, since the list it kept is history.
+ */
+export function orgScopeUids(
+  nodes: readonly Pick<Organization, "uid" | "merged_from" | "merged_to">[],
+  { throughMerges }: { throughMerges: boolean },
+): string[] {
+  const uids = new Set(nodes.map((node) => node.uid));
+  if (throughMerges) {
+    for (const node of nodes) {
+      if (isOrgTombstone(node)) continue;
+      for (const merged of node.merged_from ?? []) uids.add(merged);
+    }
+  }
+  return [...uids].sort();
+}
+
+/**
+ * A contact's row on an organization (`organizations.contacts[]`).
+ *
+ * The name is derived from the parts, and a blank part is stored as `null`: the row
+ * requires the key and refuses `""`. `roles` has no default, because a rebuilt row that
+ * left them out would end that person's access.
+ */
+export function organizationContactRow(
+  contact: NamePartsInput & { uid: string },
+  roles: readonly string[],
+): OrganizationContactType {
+  const parts = {
+    first_name: contact.first_name,
+    middle_name: contact.middle_name || null,
+    last_name: contact.last_name || null,
+    pronunciation: contact.pronunciation || null,
+  };
+  return { uid: contact.uid, ...parts, name: deriveName(parts), roles: [...roles] };
 }
 
 /**
@@ -205,6 +336,98 @@ export function composeOrgName(
   return head + suffix;
 }
 
+/** Why {@link OrganizationTreeError} refused a path. */
+export type OrganizationTreeErrorReason =
+  /** The node would sit below the last level. */
+  | "too_deep"
+  /** One organization would appear twice in the path: a node under itself. */
+  | "repeated"
+  /** The node to rehang is not below the one that moved. */
+  | "not_below";
+
+/**
+ * A place in the tree that cannot exist, asked for by the request. Map it to a 400.
+ *
+ * A fault in stored data, such as a parent with no path, is a plain `Error` instead:
+ * the person asking cannot correct it.
+ */
+export class OrganizationTreeError extends Error {
+  readonly reason: OrganizationTreeErrorReason;
+  constructor(message: string, reason: OrganizationTreeErrorReason) {
+    super(message);
+    this.name = "OrganizationTreeError";
+    this.reason = reason;
+  }
+}
+
+/**
+ * The three stored fields that follow from a node's `path`, which every writer of a
+ * `path` takes together. Refuses a path the tree cannot hold
+ * ({@link OrganizationTreeError}), so none is stored half-built.
+ */
+export function organizationNodeFields(
+  path: readonly OrgPathNodeType[],
+): Pick<Organization, "path" | "query_by_path" | "name_key"> {
+  const own = path.at(-1);
+  if (own === undefined) throw new Error("an organization path cannot be empty — its last entry is the node itself");
+  if (path.length > ORG_LEVELS.length) {
+    throw new OrganizationTreeError(
+      `the organization tree is ${ORG_LEVELS.length} levels (${ORG_LEVELS.join(" → ")}); ` +
+        `hanging ${own.uid} under ${path[path.length - 2].uid} would make it ${path.length}. ` +
+        `A season is part of the PROJECT title, not a fourth level.`,
+      "too_deep",
+    );
+  }
+  const uids = path.map((entry) => entry.uid);
+  if (new Set(uids).size !== uids.length) {
+    throw new OrganizationTreeError(
+      `organization ${own.uid} would appear twice in its own path — a node cannot be its own ancestor`,
+      "repeated",
+    );
+  }
+  return { path: path.map((entry) => ({ ...entry })), query_by_path: uids, name_key: foldName(own.name) };
+}
+
+/**
+ * `path` with `uid`'s entry renamed, wherever it sits. A new array even when nothing
+ * changed, so compare with {@link sameOrgPath} to learn whether it did.
+ */
+export function renameInOrgPath(path: readonly OrgPathNodeType[], uid: string, name: string): OrgPathNodeType[] {
+  return path.map((entry) => entry.uid === uid ? { ...entry, name } : { ...entry });
+}
+
+/**
+ * The path of a node below `movedUid` once that node's own path is `movedPath`: the new
+ * path, then everything that was below the moved node.
+ *
+ * Refuses ({@link OrganizationTreeError}) a node that is not below `movedUid`, and a
+ * result the tree cannot hold. Run it over a whole subtree before writing any of it.
+ */
+export function rehangOrgPath(
+  path: readonly OrgPathNodeType[],
+  movedUid: string,
+  movedPath: readonly OrgPathNodeType[],
+): OrgPathNodeType[] {
+  const index = path.findIndex((entry) => entry.uid === movedUid);
+  if (index === -1) {
+    throw new OrganizationTreeError(
+      `organization ${path.at(-1)?.uid ?? "(no path)"} is not below ${movedUid} — its path does not contain it`,
+      "not_below",
+    );
+  }
+  return organizationNodeFields([...movedPath, ...path.slice(index + 1)]).path;
+}
+
+/** Are two paths the same, entry by entry: uid, name and `derived`? Two absent paths are. */
+export function sameOrgPath(
+  a: readonly OrgPathNodeType[] | undefined,
+  b: readonly OrgPathNodeType[] | undefined,
+): boolean {
+  if (a === undefined || b === undefined) return a === b;
+  return a.length === b.length &&
+    a.every((entry, i) => entry.uid === b[i].uid && entry.name === b[i].name && entry.derived === b[i].derived);
+}
+
 /**
  * **The ONE author of `path`, `query_by_path` and `name_key`.** No writer builds
  * any of them by hand — the same rule `computeItemPaths` carries for `items[].path`,
@@ -223,21 +446,62 @@ export function computeOrganizationNode(
   if (parent !== null && (parent.path === undefined || parent.path.length === 0)) {
     throw new Error(`organization ${parent.uid} has no path — it cannot be a parent until it is backfilled`);
   }
-  const path: OrgPathNodeType[] = [
+  return organizationNodeFields([
     ...(parent?.path ?? []),
     { uid: node.uid, name: node.name, derived: node.derived },
-  ];
-  if (path.length > ORG_LEVELS.length) {
-    throw new Error(
-      `the organization tree is ${ORG_LEVELS.length} levels (${ORG_LEVELS.join(" → ")}); ` +
-        `hanging ${node.uid} under ${parent?.uid} would make it ${path.length}. ` +
-        `A season is part of the PROJECT title, not a fourth level.`,
-    );
+  ]);
+}
+
+/** What {@link siblingCollisions} reads from the node and from each sibling. */
+export type OrgSiblingNode = OrgTreeRow & Partial<Pick<Organization, "uid_department_type" | "individual">>;
+
+/** One sibling that already holds what a node would take. */
+export interface SiblingCollision {
+  /** The sibling's uid. */
+  uid: string;
+  /** What it holds: the name (by `foldName`), or the department type. */
+  kind: "name" | "department_type";
+}
+
+/**
+ * The siblings a node collides with (invariants 6 and 6b), names first. One sibling
+ * may hold both, and then it is listed twice. Empty means the place is free.
+ *
+ * `node` may be one that does not exist yet, or not there yet: give it the path it
+ * would have ({@link computeOrganizationNode}). `siblings` are the nodes it would sit
+ * beside; the node itself and rows at another depth are ignored.
+ *
+ * - ⚠️ **A TOMBSTONE takes no part, on either side** (api-cloudrun#978). It keeps its
+ *   name under its old parent, so a live node may take that name again, and a parent
+ *   rename still re-validates the tombstone itself.
+ * - A derived `(default)` holds no name: nobody chose it.
+ * - An INDIVIDUAL holds no name, on either side: two people may share one.
+ * - A department's type is compared by uid, and ⚠️ only where the rows carry
+ *   `uid_department_type`. Rows read without it collide by name alone.
+ */
+export function siblingCollisions(
+  node: OrgSiblingNode,
+  siblings: readonly OrgSiblingNode[],
+): SiblingCollision[] {
+  const own = node.path.at(-1);
+  if (own === undefined || isOrgTombstone(node)) return [];
+  const beside = siblings.filter((sib) =>
+    sib.uid !== node.uid && sib.path?.length === node.path.length && !isOrgTombstone(sib)
+  );
+  const collisions: SiblingCollision[] = [];
+  if (!own.derived && !node.individual) {
+    const key = foldName(own.name);
+    for (const sib of beside) {
+      if (sib.individual || isOrgDerived(sib) || foldName(orgOwnName(sib)) !== key) continue;
+      collisions.push({ uid: sib.uid, kind: "name" });
+    }
   }
-  if (path.some((n, i) => path.findIndex((m) => m.uid === n.uid) !== i)) {
-    throw new Error(`organization ${node.uid} would appear twice in its own path — a node cannot be its own ancestor`);
+  if (node.uid_department_type != null && isOrgDepartment(node)) {
+    for (const sib of beside) {
+      if (sib.uid_department_type === node.uid_department_type) collisions.push({ uid: sib.uid, kind: "department_type" });
+    }
   }
-  return { path, query_by_path: path.map((n) => n.uid), name_key: foldName(node.name) };
+  return collisions;
 }
 
 /**
@@ -247,7 +511,7 @@ export function computeOrganizationNode(
  * the one-document half of 8, and 10, 11, 12, 13 live on `OrganizationSchema` as a
  * `superRefine`, because they read one document and nothing else, and that
  * independence is what keeps this function honest. (7, the depth bound, is
- * enforced where `path` is BUILT — {@link computeOrganizationNode} throws — so
+ * enforced where `path` is BUILT — {@link organizationNodeFields} throws — so
  * there is nothing left for a validator to re-check.)
  * Invariant 5 is a fixed-point check — *"my path is my parent's path plus me"* —
  * defined in terms of {@link computeOrganizationNode} and therefore only ever
@@ -275,52 +539,20 @@ export function validateOrganizationTree(
     violations.push(
       `path has ${actualAncestors.length} ancestor(s) but its parent ${parent?.uid ?? "(none — this is a root)"} has a path of ${expectedAncestors.length}`,
     );
-  } else if (actualAncestors.some((n, i) => n.uid !== expectedAncestors[i].uid || n.name !== expectedAncestors[i].name || n.derived !== expectedAncestors[i].derived)) {
+  } else if (!sameOrgPath(actualAncestors, expectedAncestors)) {
     violations.push(`path.slice(0, -1) does not match the parent ${parent?.uid}'s own path — the subtree rewrite did not reach this node`);
   }
 
-  const own = path[path.length - 1];
-  const isDepartment = path.length === ORG_LEVELS.length;
-
-  // 6. Sibling name uniqueness among NON-derived siblings, compared by
-  //    `foldName`. Derived siblings are excluded because a minted `(default)` is
-  //    not a name the operator chose and two of them under one parent is a
-  //    transient state of the mint, not a collision.
-  //
-  //     ⚠️ **A TOMBSTONE takes no part in 6 or 6b, on either side**
-  //     (api-cloudrun#978). It stays under its old parent with its name kept,
-  //     so a live node may take that name again. Skipping only the sibling
-  //     side would still refuse the TOMBSTONE's own write, and a parent rename
-  //     cascades into it.
-  //
-  //     **An INDIVIDUAL takes no part in 6 on either side**: two people may share a
-  //     name. Only a root is one, and roots are siblings of each other here.
-  const nodeIsTombstone = isOrgTombstone(node);
-  if (!own.derived && !nodeIsTombstone && !node.individual) {
-    const clash = siblings.find((sib) => {
-      if (sib.uid === node.uid || sib.path === undefined || sib.path.length !== path.length) return false;
-      if (isOrgTombstone(sib) || sib.individual) return false;
-      const sibOwn = sib.path[sib.path.length - 1];
-      return !sibOwn.derived && foldName(sibOwn.name) === foldName(own.name);
-    });
-    if (clash !== undefined) {
-      violations.push(`a sibling (${clash.uid}) under the same parent is already named "${own.name}" (compared by foldName)`);
-    }
+  // 6 and 6b. Who collides is {@link siblingCollisions}'s answer; the first of each
+  // kind is reported.
+  const collisions = siblingCollisions(node, siblings);
+  const nameClash = collisions.find((c) => c.kind === "name");
+  if (nameClash !== undefined) {
+    violations.push(`a sibling (${nameClash.uid}) under the same parent is already named "${orgOwnName(node)}" (compared by foldName)`);
   }
-
-  // 6b. For DEPARTMENTS this strengthens to catalog-entry uniqueness — a plain
-  //     equality check rather than a string compare, which is the whole point of
-  //     giving the department level a vocabulary.
-  if (isDepartment && node.uid_department_type != null && !nodeIsTombstone) {
-    const typeClash = siblings.find((sib) =>
-      sib.uid !== node.uid &&
-      !isOrgTombstone(sib) &&
-      sib.path?.length === path.length &&
-      sib.uid_department_type === node.uid_department_type
-    );
-    if (typeClash !== undefined) {
-      violations.push(`a sibling (${typeClash.uid}) under the same project already uses department type ${node.uid_department_type}`);
-    }
+  const typeClash = collisions.find((c) => c.kind === "department_type");
+  if (typeClash !== undefined) {
+    violations.push(`a sibling (${typeClash.uid}) under the same project already uses department type ${node.uid_department_type}`);
   }
 
   return violations;
@@ -335,6 +567,23 @@ export interface OrgAncestorFacts {
   billing_address: AddressType | null;
   jurisdiction_claim: JurisdictionType | null;
   tax_exempt: boolean;
+}
+
+/**
+ * What an organization states, with an unstated value spelled out (`null`, or `false`
+ * for the exemption) — one entry of an {@link OrgAncestors} map.
+ *
+ * 🔴 **For an organization that EXISTS.** One that was looked for and is gone is `null`
+ * in the map, never these facts with nothing stated.
+ */
+export function toOrgAncestorFacts(
+  org: Pick<Organization, "billing_address" | "jurisdiction_claim" | "tax_exempt">,
+): OrgAncestorFacts {
+  return {
+    billing_address: org.billing_address ?? null,
+    jurisdiction_claim: org.jurisdiction_claim ?? null,
+    tax_exempt: org.tax_exempt ?? false,
+  };
 }
 
 /**

@@ -238,6 +238,9 @@ export {
   type CreateOrganizationInputType,
   type UpdateOrganizationInputType,
   type NewContactInputType,
+  type OrganizationMergePreview,
+  type OrganizationMergePreviewNode,
+  type OrganizationMergeResult,
 } from "./organization.ts";
 
 export {

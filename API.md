@@ -12122,6 +12122,53 @@ interface OrganizationContactType {
 type OrganizationCreated = EventEnvelope<Organization> & typeLiteral;
 ```
 
+### `OrganizationMergePreview`
+
+What a merge WOULD do, read-only — `GET /organizations/{uid}/merge-preview`.
+Recursive: each child pair that would merge has its own preview.
+
+```ts
+interface OrganizationMergePreview {
+  loser: OrganizationMergePreviewNode;
+  survivor: OrganizationMergePreviewNode | null;
+  level: OrgLevel;
+  mode: "move" | "tombstone";
+  tombstoned: boolean;
+  moves: typeLiteral;
+  stays: typeLiteral;
+  quote_repushes: number;
+  merged_children: OrganizationMergePreview[];
+  moved_children: OrganizationMergePreviewNode[];
+  loser_xero_contact: "rename_and_archive" | "skipped_no_contact" | "skipped_shared";
+}
+```
+
+### `OrganizationMergePreviewNode`
+
+An organization as a merge preview names it: `name` is the composed label.
+
+```ts
+interface OrganizationMergePreviewNode {
+  uid: string;
+  name: string;
+}
+```
+
+### `OrganizationMergeResult`
+
+What merging one organization into another moved — `POST /organizations/{uid}/merge`.
+
+```ts
+interface OrganizationMergeResult {
+  survivor: string;
+  loser: string;
+  repointed: Record<string, number>;
+  quote_repushes: number;
+  moved_children: string[];
+  tombstoned: boolean;
+}
+```
+
 ### `OrganizationPermission`
 
 A permission that may be held at an organization node. @see {@link ORGANIZATION_PERMISSIONS}
@@ -32712,6 +32759,53 @@ interface OrganizationContactType {
   uid: string;
   name: string;
   roles: string[];
+}
+```
+
+### `OrganizationMergePreview`
+
+What a merge WOULD do, read-only — `GET /organizations/{uid}/merge-preview`.
+Recursive: each child pair that would merge has its own preview.
+
+```ts
+interface OrganizationMergePreview {
+  loser: OrganizationMergePreviewNode;
+  survivor: OrganizationMergePreviewNode | null;
+  level: OrgLevel;
+  mode: "move" | "tombstone";
+  tombstoned: boolean;
+  moves: typeLiteral;
+  stays: typeLiteral;
+  quote_repushes: number;
+  merged_children: OrganizationMergePreview[];
+  moved_children: OrganizationMergePreviewNode[];
+  loser_xero_contact: "rename_and_archive" | "skipped_no_contact" | "skipped_shared";
+}
+```
+
+### `OrganizationMergePreviewNode`
+
+An organization as a merge preview names it: `name` is the composed label.
+
+```ts
+interface OrganizationMergePreviewNode {
+  uid: string;
+  name: string;
+}
+```
+
+### `OrganizationMergeResult`
+
+What merging one organization into another moved — `POST /organizations/{uid}/merge`.
+
+```ts
+interface OrganizationMergeResult {
+  survivor: string;
+  loser: string;
+  repointed: Record<string, number>;
+  quote_repushes: number;
+  moved_children: string[];
+  tombstoned: boolean;
 }
 ```
 
@@ -64825,6 +64919,26 @@ what that walk consults; the un-narrowed form is what the builder requires.
 type OrgAncestors = ReadonlyMap<string, F | null>;
 ```
 
+### `OrgSiblingNode`
+
+What {@link siblingCollisions} reads from the node and from each sibling.
+
+```ts
+type OrgSiblingNode = OrgTreeRow & Partial<Pick<Organization, "uid_department_type" | "individual">>;
+```
+
+### `OrgSlots`
+
+What {@link orgSlots} answers: the entry an operator named at each level, or `null`.
+
+```ts
+interface OrgSlots {
+  organization: OrgPathNodeType | null;
+  project: OrgPathNodeType | null;
+  department: OrgPathNodeType | null;
+}
+```
+
 ### `OrgTombstoneFacts`
 
 The merge facts a reader may hold about a node, in either shape: the stored
@@ -64836,6 +64950,26 @@ interface OrgTombstoneFacts {
   merged_to?: string | null;
   merged?: boolean | null;
 }
+```
+
+### `OrgTreeRow`
+
+What a walk over a list of tree rows reads from each one.
+
+```ts
+type OrgTreeRow = Pick<Organization, "uid" | "path" | "merged_to">;
+```
+
+### `OrganizationTreeError`
+
+_(class — see source)_
+
+### `OrganizationTreeErrorReason`
+
+Why {@link OrganizationTreeError} refused a path.
+
+```ts
+type OrganizationTreeErrorReason = "too_deep" | "repeated" | "not_below";
 ```
 
 ### `ResolvedBillingAddress`
@@ -64870,6 +65004,17 @@ What a person ticked when giving a role at one company tree.
 interface RoleNodeChoice {
   company: boolean;
   projects: readonly string[];
+}
+```
+
+### `SiblingCollision`
+
+One sibling that already holds what a node would take.
+
+```ts
+interface SiblingCollision {
+  uid: string;
+  kind: "name" | "department_type";
 }
 ```
 
@@ -64972,6 +65117,15 @@ Sibling-name uniqueness is scoped to NON-derived siblings (invariant 6), so a
 second `(default)` would coexist rather than be refused; the mint-or-reuse
 path reuses the FIRST, and so does this.
 
+### `inheritsFromParent(node: Partial<Pick<Organization, "path" | "uid_department_type">> | null | undefined): boolean`
+
+Does this node INHERIT its billing address and both tax axes, rather than state
+them? A department does, and so does a derived `(default)` placeholder: the nodes
+on which `OrganizationSchema` refuses a stated value (invariants 10 to 12).
+
+A DRAFT has no `path` yet, so naming a department type also answers `true`: only a
+department may carry one (invariant 8). No node answers `false`.
+
 ### `isOrgDepartment(node: Pick<Organization, "path">): boolean`
 
 Is this node a DEPARTMENT — the deepest level, the one that states neither a
@@ -65033,6 +65187,21 @@ Typesense sort cannot rely on `activity_at` alone either: it needs
 the reader holds.** A caller that passes `activity_at` alone reads a
 tombstone as live.
 
+### `orgChildren(rows: readonly T[], uid: string, _: typeLiteral): T[]`
+
+The direct children of `uid` among `rows`, in the order given.
+
+`live: true` leaves out tombstones ({@link isOrgTombstone}), which stay under
+their old parent. It is required because both answers are in use: a list shows a
+merged-away department, while a name check or a merge must not count it. ⚠️ A row
+read without `merged_to` always passes as live.
+
+### `orgDescendants(rows: readonly T[], uid: string, _: typeLiteral): T[]`
+
+Every node below `uid` among `rows`, at any depth and never `uid` itself, in the
+order given. `live` as in {@link orgChildren}: it judges each row alone, so a live
+node under a tombstone is still returned.
+
 ### `orgLevel(node: Pick<Organization, "path">): OrgLevel`
 
 The level a node sits at, read off `path` — never stored, so it cannot drift.
@@ -65051,6 +65220,15 @@ about `path` itself before asking this.
 
 This node's OWN name — one segment, not the composed label.
 
+### `orgParentLevels(level: OrgLevel): readonly OrgLevel[]`
+
+The levels a node AT `level` may hang under: every level above it, and none for an
+organization. So a department may be asked to hang under a customer.
+
+⚠️ **Pass the level the node will HAVE, not the one it has now**: a customer moved
+under another becomes a project. And this answers for the node alone. Whether what
+hangs below it still fits is {@link rehangOrgPath}'s refusal, per descendant.
+
 ### `orgParentUid(node: Pick<Organization, "path">): string | null`
 
 This node's parent — `path.at(-2).uid`, or `null` when this node IS a root.
@@ -65064,17 +65242,62 @@ pathless document (see {@link orgLevel}). A caller may read `null` as
 
 The root of this node's tree — `path[0].uid`.
 
+### `orgScopeUids(nodes: readonly Pick<Organization, "uid" | "merged_from" | "merged_to">[], _: typeLiteral): string[]`
+
+The uids a roll-up over `nodes` reads, sorted and unique.
+
+With `throughMerges`, every LIVE node also brings its `merged_from`, because money a
+merge could not move still names the merged-away organization. 🔴 **Only a reader
+that sums or lists money asks for that**: never one that scopes a write, a cascade or
+a Xero allocation. A tombstone widens nothing, since the list it kept is history.
+
+### `orgSlots(path: readonly OrgPathNodeType[]): OrgSlots`
+
+A path as the three slots an organization picker shows. An empty path (a draft)
+answers three `null`s.
+
+⚠️ **A derived `(default)` entry answers `null`**: nobody named it, and every
+label drops it. A caller that needs the node a department hangs from asks
+{@link orgParentUid}, never `project.uid`.
+
 ### `organizationActivityMs(node: typeLiteral): number | null`
 
 A node's `activity_at` as epoch-ms, from either shape a reader holds: the
 stored Firestore `Timestamp` or a Typesense hit's `int64`. `null` when absent
 (a projection that did not select it) or unreadable — never guessed.
 
+### `organizationContactRow(contact: NamePartsInput & typeLiteral, roles: readonly string[]): OrganizationContactType`
+
+A contact's row on an organization (`organizations.contacts[]`).
+
+The name is derived from the parts, and a blank part is stored as `null`: the row
+requires the key and refuses `""`. `roles` has no default, because a rebuilt row that
+left them out would end that person's access.
+
 ### `organizationDormantCutoffMs(nowMs: number): number`
 
 The epoch-ms instant before which a node's `activity_at` makes it dormant —
 what the manager's Typesense `_eval(activity_at:>=<cutoff>)` sort compares
 against, built once per search.
+
+### `organizationNodeFields(path: readonly OrgPathNodeType[]): Pick<Organization, "path" | "query_by_path" | "name_key">`
+
+The three stored fields that follow from a node's `path`, which every writer of a
+`path` takes together. Refuses a path the tree cannot hold
+({@link OrganizationTreeError}), so none is stored half-built.
+
+### `rehangOrgPath(path: readonly OrgPathNodeType[], movedUid: string, movedPath: readonly OrgPathNodeType[]): OrgPathNodeType[]`
+
+The path of a node below `movedUid` once that node's own path is `movedPath`: the new
+path, then everything that was below the moved node.
+
+Refuses ({@link OrganizationTreeError}) a node that is not below `movedUid`, and a
+result the tree cannot hold. Run it over a whole subtree before writing any of it.
+
+### `renameInOrgPath(path: readonly OrgPathNodeType[], uid: string, name: string): OrgPathNodeType[]`
+
+`path` with `uid`'s entry renamed, wherever it sits. A new array even when nothing
+changed, so compare with {@link sameOrgPath} to learn whether it did.
 
 ### `resolveBillingAddress(node: Pick<Organization, "uid" | "path" | "billing_address">, ancestors: OrgAncestors<Pick<OrgAncestorFacts, "billing_address">>): ResolvedBillingAddress`
 
@@ -65152,6 +65375,35 @@ offers are these, and only when there are more than one.
 
 Hand this Firestore rows, never Typesense hits (see {@link isOrgDerived}).
 
+### `sameOrgPath(a: readonly OrgPathNodeType[] | undefined, b: readonly OrgPathNodeType[] | undefined): boolean`
+
+Are two paths the same, entry by entry: uid, name and `derived`? Two absent paths are.
+
+### `siblingCollisions(node: OrgSiblingNode, siblings: readonly OrgSiblingNode[]): SiblingCollision[]`
+
+The siblings a node collides with (invariants 6 and 6b), names first. One sibling
+may hold both, and then it is listed twice. Empty means the place is free.
+
+`node` may be one that does not exist yet, or not there yet: give it the path it
+would have ({@link computeOrganizationNode}). `siblings` are the nodes it would sit
+beside; the node itself and rows at another depth are ignored.
+
+- ⚠️ **A TOMBSTONE takes no part, on either side** (api-cloudrun#978). It keeps its
+  name under its old parent, so a live node may take that name again, and a parent
+  rename still re-validates the tombstone itself.
+- A derived `(default)` holds no name: nobody chose it.
+- An INDIVIDUAL holds no name, on either side: two people may share one.
+- A department's type is compared by uid, and ⚠️ only where the rows carry
+  `uid_department_type`. Rows read without it collide by name alone.
+
+### `toOrgAncestorFacts(org: Pick<Organization, "billing_address" | "jurisdiction_claim" | "tax_exempt">): OrgAncestorFacts`
+
+What an organization states, with an unstated value spelled out (`null`, or `false`
+for the exemption) — one entry of an {@link OrgAncestors} map.
+
+🔴 **For an organization that EXISTS.** One that was looked for and is gone is `null`
+in the map, never these facts with nothing stated.
+
 ### `validateMergeLinks(node: Pick<Organization, "uid" | "merged_to">, head: Pick<Organization, "uid" | "merged_from" | "merged_to"> | null): string[]`
 
 The CROSS-DOCUMENT merge-link invariants (api-cloudrun#978), for a node
@@ -65188,7 +65440,7 @@ The THREE tree invariants that need MORE than one document — 5, 6 and 6b.
 the one-document half of 8, and 10, 11, 12, 13 live on `OrganizationSchema` as a
 `superRefine`, because they read one document and nothing else, and that
 independence is what keeps this function honest. (7, the depth bound, is
-enforced where `path` is BUILT — {@link computeOrganizationNode} throws — so
+enforced where `path` is BUILT — {@link organizationNodeFields} throws — so
 there is nothing left for a validator to re-check.)
 Invariant 5 is a fixed-point check — *"my path is my parent's path plus me"* —
 defined in terms of {@link computeOrganizationNode} and therefore only ever

@@ -797,3 +797,50 @@ export const UpdateOrganizationInput: z.ZodType<UpdateOrganizationInputType> = z
   phones: PhoneListInput.optional(),
   version: z.int().min(0),
 });
+
+/** What merging one organization into another moved — `POST /organizations/{uid}/merge`. */
+export interface OrganizationMergeResult {
+  /** The organization that stays. */
+  survivor: string;
+  /** The one that was merged away. */
+  loser: string;
+  /** Documents that now name the survivor, by collection. */
+  repointed: Record<string, number>;
+  /** Orders whose Xero quote is pushed again under the survivor. */
+  quote_repushes: number;
+  /** Children that moved across because the survivor had no match for them. */
+  moved_children: string[];
+  /** The loser was kept, naming the survivor in {@link Organization.merged_to}, rather than deleted. */
+  tombstoned: boolean;
+}
+
+/** An organization as a merge preview names it: `name` is the composed label. */
+export interface OrganizationMergePreviewNode {
+  uid: string;
+  name: string;
+}
+
+/**
+ * What a merge WOULD do, read-only — `GET /organizations/{uid}/merge-preview`.
+ * Recursive: each child pair that would merge has its own preview.
+ */
+export interface OrganizationMergePreview {
+  loser: OrganizationMergePreviewNode;
+  /** `null` when the merge would first make the `(default)` project it lands in. */
+  survivor: OrganizationMergePreviewNode | null;
+  level: OrgLevel;
+  /** `tombstone`: the loser's money stays with it, under its own Xero contact. */
+  mode: "move" | "tombstone";
+  /** The loser would be kept: its money stays, or a merged-away child still hangs from it. */
+  tombstoned: boolean;
+  /** Documents that would move to the survivor. */
+  moves: { orders: number; invoices: number; "credit-notes": number; settlements: number; contacts: number };
+  /** Documents that would stay on the loser. All 0 unless `mode` is `tombstone`. */
+  stays: { orders: number; invoices: number; "credit-notes": number; settlements: number };
+  /** Orders whose Xero quote would be pushed again. */
+  quote_repushes: number;
+  merged_children: OrganizationMergePreview[];
+  moved_children: OrganizationMergePreviewNode[];
+  /** What would become of the loser's Xero contact. */
+  loser_xero_contact: "rename_and_archive" | "skipped_no_contact" | "skipped_shared";
+}

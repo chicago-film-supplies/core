@@ -5713,6 +5713,24 @@
           "doc": ""
         },
         {
+          "kind": "interface",
+          "name": "OrganizationMergePreview",
+          "declaration": "interface OrganizationMergePreview {\n  loser: OrganizationMergePreviewNode;\n  survivor: OrganizationMergePreviewNode | null;\n  level: OrgLevel;\n  mode: \"move\" | \"tombstone\";\n  tombstoned: boolean;\n  moves: typeLiteral;\n  stays: typeLiteral;\n  quote_repushes: number;\n  merged_children: OrganizationMergePreview[];\n  moved_children: OrganizationMergePreviewNode[];\n  loser_xero_contact: \"rename_and_archive\" | \"skipped_no_contact\" | \"skipped_shared\";\n}",
+          "doc": "What a merge WOULD do, read-only — `GET /organizations/{uid}/merge-preview`.\nRecursive: each child pair that would merge has its own preview."
+        },
+        {
+          "kind": "interface",
+          "name": "OrganizationMergePreviewNode",
+          "declaration": "interface OrganizationMergePreviewNode {\n  uid: string;\n  name: string;\n}",
+          "doc": "An organization as a merge preview names it: `name` is the composed label."
+        },
+        {
+          "kind": "interface",
+          "name": "OrganizationMergeResult",
+          "declaration": "interface OrganizationMergeResult {\n  survivor: string;\n  loser: string;\n  repointed: Record<string, number>;\n  quote_repushes: number;\n  moved_children: string[];\n  tombstoned: boolean;\n}",
+          "doc": "What merging one organization into another moved — `POST /organizations/{uid}/merge`."
+        },
+        {
           "kind": "typeAlias",
           "name": "OrganizationPermission",
           "declaration": "type OrganizationPermission = indexedAccess;",
@@ -16178,6 +16196,24 @@
           "name": "OrganizationContactType",
           "declaration": "interface OrganizationContactType {\n  uid: string;\n  name: string;\n  roles: string[];\n}",
           "doc": "Contact reference embedded in an organization document.\n`name` is the server-derived display string (see `deriveName` in common.ts)."
+        },
+        {
+          "kind": "interface",
+          "name": "OrganizationMergePreview",
+          "declaration": "interface OrganizationMergePreview {\n  loser: OrganizationMergePreviewNode;\n  survivor: OrganizationMergePreviewNode | null;\n  level: OrgLevel;\n  mode: \"move\" | \"tombstone\";\n  tombstoned: boolean;\n  moves: typeLiteral;\n  stays: typeLiteral;\n  quote_repushes: number;\n  merged_children: OrganizationMergePreview[];\n  moved_children: OrganizationMergePreviewNode[];\n  loser_xero_contact: \"rename_and_archive\" | \"skipped_no_contact\" | \"skipped_shared\";\n}",
+          "doc": "What a merge WOULD do, read-only — `GET /organizations/{uid}/merge-preview`.\nRecursive: each child pair that would merge has its own preview."
+        },
+        {
+          "kind": "interface",
+          "name": "OrganizationMergePreviewNode",
+          "declaration": "interface OrganizationMergePreviewNode {\n  uid: string;\n  name: string;\n}",
+          "doc": "An organization as a merge preview names it: `name` is the composed label."
+        },
+        {
+          "kind": "interface",
+          "name": "OrganizationMergeResult",
+          "declaration": "interface OrganizationMergeResult {\n  survivor: string;\n  loser: string;\n  repointed: Record<string, number>;\n  quote_repushes: number;\n  moved_children: string[];\n  tombstoned: boolean;\n}",
+          "doc": "What merging one organization into another moved — `POST /organizations/{uid}/merge`."
         },
         {
           "kind": "variable",
@@ -32764,10 +32800,40 @@
           "doc": "Every uid in `node.path.slice(0, -1)`, and what each of them states.\n\n🔴 **The KEY SET is the invariant, and it is DERIVABLE** — which is what lets\na resolution check its own argument instead of trusting the caller. A node's\nrequired ancestors are exactly `path.slice(0, -1)`, and every function here\nalready holds `path`. There were five hand-rolled spellings of this read\nacross three repos, each with its own projection and its own answer to the\nquestion below.\n\n**A uid maps to `null` when the caller LOOKED and the document is gone.** That\ntombstone is the whole point of the type:\n\n- **missing key** ⇒ the caller never loaded it ⇒ {@link assertOrgAncestorsComplete}\n  throws, naming the uids. A caller that forgets an ancestor gets a runtime\n  failure at its own call site rather than a wrong snapshot in Firestore.\n- **`null` value** ⇒ a dangling reference ⇒ swallowed, exactly as before. A\n  deleted ancestor must not take down every order write in the subtree;\n  `api-cloudrun/scripts/repair-dangling-organization-refs.ts` is where that\n  finding belongs. ⚠️ The consequence is unchanged and deliberate: **a\n  dangling reference to an exempt root reads as NOT exempt.**\n\n⚠️ **The resolvers below treat the two identically — both state nothing.** The\ndistinction is enforced ABOVE them, in {@link buildOrganizationSnapshot},\nbecause that is where a wrong answer becomes a stored document. A caller that\nlegitimately holds a partial map (`resolveSubtreeTaxAxes` in api-cloudrun,\nwhose map is built one straggler at a time) goes to a resolver directly and is\nunaffected.\n\n`F` narrows to the facts a given resolver reads, so a caller need only project\nwhat that walk consults; the un-narrowed form is what the builder requires."
         },
         {
+          "kind": "typeAlias",
+          "name": "OrgSiblingNode",
+          "declaration": "type OrgSiblingNode = OrgTreeRow & Partial<Pick<Organization, \"uid_department_type\" | \"individual\">>;",
+          "doc": "What {@link siblingCollisions} reads from the node and from each sibling."
+        },
+        {
+          "kind": "interface",
+          "name": "OrgSlots",
+          "declaration": "interface OrgSlots {\n  organization: OrgPathNodeType | null;\n  project: OrgPathNodeType | null;\n  department: OrgPathNodeType | null;\n}",
+          "doc": "What {@link orgSlots} answers: the entry an operator named at each level, or `null`."
+        },
+        {
           "kind": "interface",
           "name": "OrgTombstoneFacts",
           "declaration": "interface OrgTombstoneFacts {\n  merged_to?: string | null;\n  merged?: boolean | null;\n}",
           "doc": "The merge facts a reader may hold about a node, in either shape: the stored\ndocument's `merged_to` or a Typesense hit's derived `merged` bool. Every\nmember is optional, so a projection that selected neither passes as live."
+        },
+        {
+          "kind": "typeAlias",
+          "name": "OrgTreeRow",
+          "declaration": "type OrgTreeRow = Pick<Organization, \"uid\" | \"path\" | \"merged_to\">;",
+          "doc": "What a walk over a list of tree rows reads from each one."
+        },
+        {
+          "kind": "other",
+          "name": "OrganizationTreeError",
+          "declaredKind": "class",
+          "doc": "A place in the tree that cannot exist, asked for by the request. Map it to a 400.\n\nA fault in stored data, such as a parent with no path, is a plain `Error` instead:\nthe person asking cannot correct it."
+        },
+        {
+          "kind": "typeAlias",
+          "name": "OrganizationTreeErrorReason",
+          "declaration": "type OrganizationTreeErrorReason = \"too_deep\" | \"repeated\" | \"not_below\";",
+          "doc": "Why {@link OrganizationTreeError} refused a path."
         },
         {
           "kind": "interface",
@@ -32786,6 +32852,12 @@
           "name": "RoleNodeChoice",
           "declaration": "interface RoleNodeChoice {\n  company: boolean;\n  projects: readonly string[];\n}",
           "doc": "What a person ticked when giving a role at one company tree."
+        },
+        {
+          "kind": "interface",
+          "name": "SiblingCollision",
+          "declaration": "interface SiblingCollision {\n  uid: string;\n  kind: \"name\" | \"department_type\";\n}",
+          "doc": "One sibling that already holds what a node would take."
         },
         {
           "kind": "function",
@@ -32824,6 +32896,14 @@
           "name": "derivedProjectOf",
           "signature": "derivedProjectOf(nodes: readonly T[], orgUid: string): T | null",
           "doc": "The derived `(default)` project directly under `orgUid` among `nodes`, or\n`null`. Same sourcing rule as {@link isOrgDerived}.\n\n⚠️ **There can be more than one, and the server is what prevents it.**\nSibling-name uniqueness is scoped to NON-derived siblings (invariant 6), so a\nsecond `(default)` would coexist rather than be refused; the mint-or-reuse\npath reuses the FIRST, and so does this.",
+          "paramTags": [],
+          "returnsTag": null
+        },
+        {
+          "kind": "function",
+          "name": "inheritsFromParent",
+          "signature": "inheritsFromParent(node: Partial<Pick<Organization, \"path\" | \"uid_department_type\">> | null | undefined): boolean",
+          "doc": "Does this node INHERIT its billing address and both tax axes, rather than state\nthem? A department does, and so does a derived `(default)` placeholder: the nodes\non which `OrganizationSchema` refuses a stated value (invariants 10 to 12).\n\nA DRAFT has no `path` yet, so naming a department type also answers `true`: only a\ndepartment may carry one (invariant 8). No node answers `false`.",
           "paramTags": [],
           "returnsTag": null
         },
@@ -32869,6 +32949,22 @@
         },
         {
           "kind": "function",
+          "name": "orgChildren",
+          "signature": "orgChildren(rows: readonly T[], uid: string, _: typeLiteral): T[]",
+          "doc": "The direct children of `uid` among `rows`, in the order given.\n\n`live: true` leaves out tombstones ({@link isOrgTombstone}), which stay under\ntheir old parent. It is required because both answers are in use: a list shows a\nmerged-away department, while a name check or a merge must not count it. ⚠️ A row\nread without `merged_to` always passes as live.",
+          "paramTags": [],
+          "returnsTag": null
+        },
+        {
+          "kind": "function",
+          "name": "orgDescendants",
+          "signature": "orgDescendants(rows: readonly T[], uid: string, _: typeLiteral): T[]",
+          "doc": "Every node below `uid` among `rows`, at any depth and never `uid` itself, in the\norder given. `live` as in {@link orgChildren}: it judges each row alone, so a live\nnode under a tombstone is still returned.",
+          "paramTags": [],
+          "returnsTag": null
+        },
+        {
+          "kind": "function",
           "name": "orgLevel",
           "signature": "orgLevel(node: Pick<Organization, \"path\">): OrgLevel",
           "doc": "The level a node sits at, read off `path` — never stored, so it cannot drift.\n\n⚠️ **THROWS on a path outside `[1, ORG_LEVELS.length]` rather than returning\n`null`.** `path` has been `.min(1).max(3)` and required since\n`@cfs/core@10.0.0-beta.305`, so a pathless or over-deep organization is\nunwritable and every `=== null` test on this was a dead branch — while the\n`| null` return kept callers writing them, and kept the question *\"is this a\ndepartment?\"* spelled four different ways across three repos. The throw is\nwhat makes the narrowed type honest: a caller holding RAW Firestore data\nrather than a parsed document (an audit, a Typesense translate) must ask\nabout `path` itself before asking this.",
@@ -32880,6 +32976,14 @@
           "name": "orgOwnName",
           "signature": "orgOwnName(node: Pick<Organization, \"path\">): string",
           "doc": "This node's OWN name — one segment, not the composed label.",
+          "paramTags": [],
+          "returnsTag": null
+        },
+        {
+          "kind": "function",
+          "name": "orgParentLevels",
+          "signature": "orgParentLevels(level: OrgLevel): readonly OrgLevel[]",
+          "doc": "The levels a node AT `level` may hang under: every level above it, and none for an\norganization. So a department may be asked to hang under a customer.\n\n⚠️ **Pass the level the node will HAVE, not the one it has now**: a customer moved\nunder another becomes a project. And this answers for the node alone. Whether what\nhangs below it still fits is {@link rehangOrgPath}'s refusal, per descendant.",
           "paramTags": [],
           "returnsTag": null
         },
@@ -32901,6 +33005,22 @@
         },
         {
           "kind": "function",
+          "name": "orgScopeUids",
+          "signature": "orgScopeUids(nodes: readonly Pick<Organization, \"uid\" | \"merged_from\" | \"merged_to\">[], _: typeLiteral): string[]",
+          "doc": "The uids a roll-up over `nodes` reads, sorted and unique.\n\nWith `throughMerges`, every LIVE node also brings its `merged_from`, because money a\nmerge could not move still names the merged-away organization. 🔴 **Only a reader\nthat sums or lists money asks for that**: never one that scopes a write, a cascade or\na Xero allocation. A tombstone widens nothing, since the list it kept is history.",
+          "paramTags": [],
+          "returnsTag": null
+        },
+        {
+          "kind": "function",
+          "name": "orgSlots",
+          "signature": "orgSlots(path: readonly OrgPathNodeType[]): OrgSlots",
+          "doc": "A path as the three slots an organization picker shows. An empty path (a draft)\nanswers three `null`s.\n\n⚠️ **A derived `(default)` entry answers `null`**: nobody named it, and every\nlabel drops it. A caller that needs the node a department hangs from asks\n{@link orgParentUid}, never `project.uid`.",
+          "paramTags": [],
+          "returnsTag": null
+        },
+        {
+          "kind": "function",
           "name": "organizationActivityMs",
           "signature": "organizationActivityMs(node: typeLiteral): number | null",
           "doc": "A node's `activity_at` as epoch-ms, from either shape a reader holds: the\nstored Firestore `Timestamp` or a Typesense hit's `int64`. `null` when absent\n(a projection that did not select it) or unreadable — never guessed.",
@@ -32909,9 +33029,41 @@
         },
         {
           "kind": "function",
+          "name": "organizationContactRow",
+          "signature": "organizationContactRow(contact: NamePartsInput & typeLiteral, roles: readonly string[]): OrganizationContactType",
+          "doc": "A contact's row on an organization (`organizations.contacts[]`).\n\nThe name is derived from the parts, and a blank part is stored as `null`: the row\nrequires the key and refuses `\"\"`. `roles` has no default, because a rebuilt row that\nleft them out would end that person's access.",
+          "paramTags": [],
+          "returnsTag": null
+        },
+        {
+          "kind": "function",
           "name": "organizationDormantCutoffMs",
           "signature": "organizationDormantCutoffMs(nowMs: number): number",
           "doc": "The epoch-ms instant before which a node's `activity_at` makes it dormant —\nwhat the manager's Typesense `_eval(activity_at:>=<cutoff>)` sort compares\nagainst, built once per search.",
+          "paramTags": [],
+          "returnsTag": null
+        },
+        {
+          "kind": "function",
+          "name": "organizationNodeFields",
+          "signature": "organizationNodeFields(path: readonly OrgPathNodeType[]): Pick<Organization, \"path\" | \"query_by_path\" | \"name_key\">",
+          "doc": "The three stored fields that follow from a node's `path`, which every writer of a\n`path` takes together. Refuses a path the tree cannot hold\n({@link OrganizationTreeError}), so none is stored half-built.",
+          "paramTags": [],
+          "returnsTag": null
+        },
+        {
+          "kind": "function",
+          "name": "rehangOrgPath",
+          "signature": "rehangOrgPath(path: readonly OrgPathNodeType[], movedUid: string, movedPath: readonly OrgPathNodeType[]): OrgPathNodeType[]",
+          "doc": "The path of a node below `movedUid` once that node's own path is `movedPath`: the new\npath, then everything that was below the moved node.\n\nRefuses ({@link OrganizationTreeError}) a node that is not below `movedUid`, and a\nresult the tree cannot hold. Run it over a whole subtree before writing any of it.",
+          "paramTags": [],
+          "returnsTag": null
+        },
+        {
+          "kind": "function",
+          "name": "renameInOrgPath",
+          "signature": "renameInOrgPath(path: readonly OrgPathNodeType[], uid: string, name: string): OrgPathNodeType[]",
+          "doc": "`path` with `uid`'s entry renamed, wherever it sits. A new array even when nothing\nchanged, so compare with {@link sameOrgPath} to learn whether it did.",
           "paramTags": [],
           "returnsTag": null
         },
@@ -32949,6 +33101,30 @@
         },
         {
           "kind": "function",
+          "name": "sameOrgPath",
+          "signature": "sameOrgPath(a: readonly OrgPathNodeType[] | undefined, b: readonly OrgPathNodeType[] | undefined): boolean",
+          "doc": "Are two paths the same, entry by entry: uid, name and `derived`? Two absent paths are.",
+          "paramTags": [],
+          "returnsTag": null
+        },
+        {
+          "kind": "function",
+          "name": "siblingCollisions",
+          "signature": "siblingCollisions(node: OrgSiblingNode, siblings: readonly OrgSiblingNode[]): SiblingCollision[]",
+          "doc": "The siblings a node collides with (invariants 6 and 6b), names first. One sibling\nmay hold both, and then it is listed twice. Empty means the place is free.\n\n`node` may be one that does not exist yet, or not there yet: give it the path it\nwould have ({@link computeOrganizationNode}). `siblings` are the nodes it would sit\nbeside; the node itself and rows at another depth are ignored.\n\n- ⚠️ **A TOMBSTONE takes no part, on either side** (api-cloudrun#978). It keeps its\n  name under its old parent, so a live node may take that name again, and a parent\n  rename still re-validates the tombstone itself.\n- A derived `(default)` holds no name: nobody chose it.\n- An INDIVIDUAL holds no name, on either side: two people may share one.\n- A department's type is compared by uid, and ⚠️ only where the rows carry\n  `uid_department_type`. Rows read without it collide by name alone.",
+          "paramTags": [],
+          "returnsTag": null
+        },
+        {
+          "kind": "function",
+          "name": "toOrgAncestorFacts",
+          "signature": "toOrgAncestorFacts(org: Pick<Organization, \"billing_address\" | \"jurisdiction_claim\" | \"tax_exempt\">): OrgAncestorFacts",
+          "doc": "What an organization states, with an unstated value spelled out (`null`, or `false`\nfor the exemption) — one entry of an {@link OrgAncestors} map.\n\n🔴 **For an organization that EXISTS.** One that was looked for and is gone is `null`\nin the map, never these facts with nothing stated.",
+          "paramTags": [],
+          "returnsTag": null
+        },
+        {
+          "kind": "function",
           "name": "validateMergeLinks",
           "signature": "validateMergeLinks(node: Pick<Organization, \"uid\" | \"merged_to\">, head: Pick<Organization, \"uid\" | \"merged_from\" | \"merged_to\"> | null): string[]",
           "doc": "The CROSS-DOCUMENT merge-link invariants (api-cloudrun#978), for a node\ntogether with the head its `merged_to` names, or `null` when the node is live\nor its head could not be read.\n\n1. a tombstone's head lists it: `n.merged_to = s ⇒ s.merged_from ∋ n`;\n2. the head is live: `s.merged_to` is absent. A merge re-points a head's\n   tombstones before it tombstones or deletes that head, so every chain has\n   exactly one hop;\n3. the head it names is the head it was given. This catches a caller that\n   passed the wrong document, which would otherwise make 1 and 2 answer\n   about some other node.\n\n⚠️ **The converse (`s.merged_from ∋ n ⇒ n deleted, or n.merged_to = s`) is\nNOT here.** Asking it needs every uid in `merged_from` resolved, including\nthe deleted ones, and an absent document is a legal answer there. That walk\nbelongs to the corpus audit (`api-cloudrun`'s `auditTree`), which holds the\nwhole collection. This function holds two documents.\n\n⚠️ **Not wired into `validateBeforeWrite`**, for the same reason\n{@link validateOrganizationTree} is not: a write-path check must not read a\nsecond document. The merge primitive calls it on what it is about to write,\nand the audit calls it on what is stored.\n\nReturns every violation. An empty array means the link is consistent. A live\nnode with a `null` head is trivially consistent.",
@@ -32959,7 +33135,7 @@
           "kind": "function",
           "name": "validateOrganizationTree",
           "signature": "validateOrganizationTree(node: Pick<Organization, \"uid\" | \"path\" | \"uid_department_type\" | \"merged_to\" | \"individual\">, parent: Pick<Organization, \"uid\" | \"path\"> | null, siblings: readonly Pick<Organization, \"uid\" | \"path\" | \"uid_department_type\" | \"merged_to\" | \"individual\">[]): string[]",
-          "doc": "The THREE tree invariants that need MORE than one document — 5, 6 and 6b.\n\n🔴 **The one-document invariants are NOT here, deliberately** — 1, 2, 3, 4,\nthe one-document half of 8, and 10, 11, 12, 13 live on `OrganizationSchema` as a\n`superRefine`, because they read one document and nothing else, and that\nindependence is what keeps this function honest. (7, the depth bound, is\nenforced where `path` is BUILT — {@link computeOrganizationNode} throws — so\nthere is nothing left for a validator to re-check.)\nInvariant 5 is a fixed-point check — *\"my path is my parent's path plus me\"* —\ndefined in terms of {@link computeOrganizationNode} and therefore only ever\nable to agree with it. It is safe **because** nine properties that hold\nindependently of the walk stand beside it. A guard that can only consult its\nown oracle is not a guard: that is exactly the shape that certified 79\nprovably-wrong item paths as clean, corpus-wide.\n\nReturns every violation rather than throwing on the first, so an audit reports\na whole document at once. An empty array means the node is well-formed.",
+          "doc": "The THREE tree invariants that need MORE than one document — 5, 6 and 6b.\n\n🔴 **The one-document invariants are NOT here, deliberately** — 1, 2, 3, 4,\nthe one-document half of 8, and 10, 11, 12, 13 live on `OrganizationSchema` as a\n`superRefine`, because they read one document and nothing else, and that\nindependence is what keeps this function honest. (7, the depth bound, is\nenforced where `path` is BUILT — {@link organizationNodeFields} throws — so\nthere is nothing left for a validator to re-check.)\nInvariant 5 is a fixed-point check — *\"my path is my parent's path plus me\"* —\ndefined in terms of {@link computeOrganizationNode} and therefore only ever\nable to agree with it. It is safe **because** nine properties that hold\nindependently of the walk stand beside it. A guard that can only consult its\nown oracle is not a guard: that is exactly the shape that certified 79\nprovably-wrong item paths as clean, corpus-wide.\n\nReturns every violation rather than throwing on the first, so an audit reports\na whole document at once. An empty array means the node is well-formed.",
           "paramTags": [],
           "returnsTag": null
         }

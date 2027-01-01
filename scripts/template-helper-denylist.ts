@@ -148,6 +148,21 @@ export const TEMPLATE_HELPER_DENYLIST: Record<string, string[]> = {
     "resolveDestinationJurisdictionSeed",
   ],
   organizations: [
+    // Building, moving and checking a path, and reading a list of tree rows: what a
+    // writer or the manager's tree does. A render context holds one frozen path.
+    "inheritsFromParent",
+    "orgChildren",
+    "orgDescendants",
+    "organizationContactRow",
+    "organizationNodeFields",
+    "orgParentLevels",
+    "orgScopeUids",
+    "orgSlots",
+    "rehangOrgPath",
+    "renameInOrgPath",
+    "sameOrgPath",
+    "siblingCollisions",
+    "toOrgAncestorFacts",
     // core#130 row 10: finds a node in a SUBTREE list, which no render context holds.
     "derivedProjectOf",
     // Which nodes a role grant covers: a write-path concern over a whole tree,
