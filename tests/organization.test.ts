@@ -4,6 +4,7 @@ import {
   OrganizationSchema,
   UpdateOrganizationInput,
 } from "../src/schemas/organization.ts";
+import { foldName } from "../src/schemas/mod.ts";
 import { mockTimestamp } from "./helpers/timestamp.ts";
 
 const ts = { created_at: mockTimestamp, updated_at: mockTimestamp };
@@ -31,7 +32,13 @@ const actor = { uid: "testuser100000000000" };
  * defect this file's `tax_profile` test had already been corrected for, still
  * live one test lower down.
  */
-const validOrganization = (overrides: Record<string, unknown> = {}): Record<string, unknown> => ({
+const validOrganization = (overrides: Record<string, unknown> = {}): Record<string, unknown> => {
+  const doc = organizationFields(overrides);
+  // Every arm below that renames the leaf would otherwise fail on invariant 16.
+  const leaf = Array.isArray(doc.path) ? doc.path.at(-1) : undefined;
+  return { name_key: foldName(leaf?.name ?? ""), ...doc };
+};
+const organizationFields = (overrides: Record<string, unknown>): Record<string, unknown> => ({
   uid: "testorg1000000000000",
   // ⚠️ **No `name` scalar, and the four tree fields stated.** The scalar was
   // removed and `path` made required (api-cloudrun#709), so this is what a
@@ -477,6 +484,13 @@ Deno.test("tree — an un-backfilled organization still parses, through the expa
   // Every arm of the refinement is guarded on `path` being present; that guard
   // comes out in the same commit as the optionality.
   assertEquals(OrganizationSchema.safeParse(validOrganization()).success, true);
+});
+
+Deno.test("invariant 16 — name_key is the fold of the node's OWN name, at every depth", () => {
+  const keyOf = (name_key: string) =>
+    OrganizationSchema.safeParse(validTreeOrganization({ name_key })).error?.issues.map((i) => i.path.join("."));
+  assertEquals(keyOf("locations"), undefined);
+  assertEquals(keyOf("netflix productions llc"), ["name_key"], "the root's name is not this node's");
 });
 
 Deno.test("CreateOrganizationInput carries uid_parent — the server derives path from the RESOLVED parent", () => {

@@ -4184,8 +4184,6 @@ Input type for creating a tracking category.
 interface CreateTrackingCategoryInputType {
   uid: string;
   name: string;
-  crms_product_group_id: number;
-  crms_product_group_name: string;
 }
 ```
 
@@ -9610,6 +9608,7 @@ A location type document in Firestore.
 interface LocationType {
   uid: string;
   name: string;
+  name_key: string;
   product_capacities: LocationTypeProductCapacity[];
   query_by_product_capacities?: string[];
   dimensions?: LocationTypeDimensions | null;
@@ -12020,6 +12019,7 @@ interface Organization {
   uid: string;
   path: OrgPathNodeType[];
   query_by_path: string[];
+  name_key: string;
   derived_from: typeLiteral | null;
   uid_department_type: string | null;
   activity_at: FirestoreTimestampType;
@@ -13299,6 +13299,7 @@ A price formula document in Firestore.
 interface PriceFormula {
   uid: string;
   name: string;
+  name_key: string;
   description: string | null;
   active: boolean;
   uid_superseded_by: string | null;
@@ -17381,6 +17382,7 @@ A store document in Firestore.
 interface Store {
   uid: string;
   name: string;
+  name_key: string;
   default: boolean;
   default_location: UidNameRefType | null;
   uid_destination: string;
@@ -17784,6 +17786,7 @@ A supplier document in Firestore.
 interface Supplier {
   uid: string;
   name: string;
+  name_key: string;
   active: boolean;
   xero_id: string | null;
   version: number;
@@ -18187,6 +18190,7 @@ A tag document in Firestore.
 interface Tag {
   uid: string;
   name: string;
+  name_key: string;
   count?: number;
   products?: UidNameRefType[];
   query_by_products?: string[];
@@ -18847,10 +18851,8 @@ A tracking category document in Firestore.
 interface TrackingCategory {
   uid: string;
   name: string;
+  name_key: string;
   count?: number;
-  crms_product_group_id?: number;
-  crms_service_group_id?: number;
-  crms_product_group_name: string;
   products: Record<string, UidNameRefType>;
   xero_tracking_option_id: string | null;
   version: number;
@@ -22114,14 +22116,25 @@ Display defaults for every Firestore collection, derived from schema meta.
 const firestoreDisplayDefaults: Record<string, FirestoreDisplayDefaults>;
 ```
 
-### `foldDepartmentTypeName(name: string): string`
+### `foldName(name: string): string`
 
-The ONE fold of a department-type name: trimmed and lower-cased, which is how
-a duplicate actually presents (`Transportation` beside `transportation `).
-Stored as `DepartmentType.name_key`, and the uniqueness guard compares on it.
+The comparable form of a record's name. Two names are the same name when their
+folds are equal.
 
-⚠️ `toLowerCase`, not `toLocaleLowerCase` — the result is a stored key, so it
-must not depend on the runtime's locale (Turkish `I` folds differently).
+In order:
+ - decompose (NFKD) and strip combining marks, so "Café" is "cafe";
+ - turn each run of anything that is not a letter or a number, in any script,
+   into one space, then trim;
+ - lower-case.
+
+"Hair & Makeup", "hair  makeup" and "Hair/Makeup" are one name. A MISSING
+separator still counts: "Shelf A" is not "ShelfA".
+
+⚠️ `toLowerCase`, not `toLocaleLowerCase`: the result is stored, so it must not
+depend on the runtime's locale.
+
+⚠️ A name of pure punctuation folds to `""`, so {@link UniqueNameInput} refuses
+one: otherwise "---" and "!!!" would be one name.
 
 ### `foldPersonName(name: string): string`
 
@@ -30381,6 +30394,7 @@ A location type document in Firestore.
 interface LocationType {
   uid: string;
   name: string;
+  name_key: string;
   product_capacities: LocationTypeProductCapacity[];
   query_by_product_capacities?: string[];
   dimensions?: LocationTypeDimensions | null;
@@ -32516,6 +32530,7 @@ interface Organization {
   uid: string;
   path: OrgPathNodeType[];
   query_by_path: string[];
+  name_key: string;
   derived_from: typeLiteral | null;
   uid_department_type: string | null;
   activity_at: FirestoreTimestampType;
@@ -33355,6 +33370,7 @@ A price formula document in Firestore.
 interface PriceFormula {
   uid: string;
   name: string;
+  name_key: string;
   description: string | null;
   active: boolean;
   uid_superseded_by: string | null;
@@ -37744,6 +37760,7 @@ A store document in Firestore.
 interface Store {
   uid: string;
   name: string;
+  name_key: string;
   default: boolean;
   default_location: UidNameRefType | null;
   uid_destination: string;
@@ -37822,6 +37839,7 @@ A supplier document in Firestore.
 interface Supplier {
   uid: string;
   name: string;
+  name_key: string;
   active: boolean;
   xero_id: string | null;
   version: number;
@@ -37908,6 +37926,7 @@ A tag document in Firestore.
 interface Tag {
   uid: string;
   name: string;
+  name_key: string;
   count?: number;
   products?: UidNameRefType[];
   query_by_products?: string[];
@@ -37965,8 +37984,6 @@ Input type for creating a tracking category.
 interface CreateTrackingCategoryInputType {
   uid: string;
   name: string;
-  crms_product_group_id: number;
-  crms_product_group_name: string;
 }
 ```
 
@@ -37978,10 +37995,8 @@ A tracking category document in Firestore.
 interface TrackingCategory {
   uid: string;
   name: string;
+  name_key: string;
   count?: number;
-  crms_product_group_id?: number;
-  crms_service_group_id?: number;
-  crms_product_group_name: string;
   products: Record<string, UidNameRefType>;
   xero_tracking_option_id: string | null;
   version: number;
@@ -40711,12 +40726,7 @@ interface TrackingCategoryDocument {
   id: string;
   uid: string;
   name: string;
-  crms_product_group_name: string;
   count: number;
-  crms_product_group_id?: number;
-  crms_product_group_id_str?: string;
-  crms_service_group_id?: number;
-  crms_service_group_id_str?: string;
   xero_tracking_option_id?: string;
   products?: Array<typeLiteral>;
   created_by?: TypesenseActorRef;
@@ -56722,38 +56732,6 @@ which disagreed with the unit replay's `created_at` cut and was then left with
 nothing to cut at all. If a caller ever needs one interval, derive it from that
 interval's `enroll`, never from a date.
 
-## `@cfs/core/utils/locations`
-
-Location helpers — pure, dependency-free canonicalization shared by every
-service that enforces "one active location name per store".
-
-### `normalizeLocationName(name: string): string`
-
-Canonical uniqueness key for a location name, scoped within its store.
-
-Location names are unique per active store, but operators type the same bin
-many ways — "Shelf A", "shelf-a", "SHELF / A", "Shelf_A" all name the same
-shelf. This folds those to one comparable key so the uniqueness checks on the
-CRUD path (`createLocation` / `updateLocation`) and the inventory-transaction
-path (`stageLocationUpdates`) agree. Two paths normalizing differently is the
-exact bug this exists to prevent, so it MUST be the only normalizer any writer
-or uniqueness query uses.
-
-The transform, in order:
- - NFKD-decompose and strip combining marks so diacritics fold ("Café" →
-   "cafe").
- - collapse every run of non-alphanumerics — space, hyphen, slash, underscore,
-   punctuation — to a single space (Unicode letters/numbers of any script are
-   kept), then trim.
- - lowercase.
-
-Separators are interchangeable and insignificant, but a *missing* separator
-stays significant: "Shelf A" and "Shelf-A" collide; "Shelfa" does not. The
-stored value stays human-readable ("shelf a") so it reads cleanly in the
-Firestore console and in "name already exists" error messages.
-
-Persisted on `Location.name_key`.
-
 ## `@cfs/core/utils/allocation`
 
 ### `ReservedByLocation`
@@ -64740,8 +64718,8 @@ this is live behaviour rather than a theoretical branch.
 
 ### `computeOrganizationNode(node: typeLiteral, parent: Pick<Organization, "uid" | "path"> | null): typeLiteral`
 
-**The ONE author of `path` and `query_by_path`.** No writer builds
-either by hand — the same rule `computeItemPaths` carries for `items[].path`,
+**The ONE author of `path`, `query_by_path` and `name_key`.** No writer builds
+any of them by hand — the same rule `computeItemPaths` carries for `items[].path`,
 and for the same reason: a chain the client sends can skip, misname or
 over-claim an intermediate, so the server derives it from the RESOLVED parent
 or not at all.
@@ -67708,7 +67686,7 @@ it on the stored catalog; and the daily watch runs it too.
 | `inactive_code_in_class` | an ACTIVE class draws from a code an operator retired |
 | `duplicate_type_default` | two active classes both preselect one product type |
 | `missing_type_default` | no active class is the default for a line type, so a line with no product class (a custom line, or a product whose class is null) stamps `uid_tax_class: null` — which the line schema refuses, so every order or invoice write carrying one would 400 |
-| `duplicate_*_name` | a label that no longer identifies one thing (whole collection, inactive included) |
+| `duplicate_*_name` | a label that no longer identifies one thing (compared by `foldName`; whole collection, inactive included) |
 
 ⚠️ **Jurisdictions are the TAX vocabulary, not the live registrations.** A
 closed registration (paxton) still has codes and rates, and a class listing

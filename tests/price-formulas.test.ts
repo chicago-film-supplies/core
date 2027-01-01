@@ -263,6 +263,7 @@ Deno.test("the document refuses a superseded-but-active or self-superseding form
   const doc: PriceFormula = {
     uid: "AAAAAAAAAAAAAAAAAAAA",
     name: "Fixed",
+    name_key: "fixed",
     description: null,
     active: true,
     uid_superseded_by: null,

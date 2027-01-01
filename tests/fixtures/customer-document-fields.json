@@ -519,6 +519,7 @@
     "jurisdiction_claim",
     "merged_from[]",
     "merged_to",
+    "name_key",
     "path[].derived",
     "path[].name",
     "path[].uid",

@@ -1053,9 +1053,10 @@ export {
   type DestinationPathNodeType,
 } from "./destination.ts";
 
+export { foldName } from "./_name-key.ts";
+
 export {
   DepartmentTypeSchema,
-  foldDepartmentTypeName,
   CreateDepartmentTypeInput,
   UpdateDepartmentTypeInput,
   type DepartmentType,

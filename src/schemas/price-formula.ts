@@ -48,6 +48,7 @@
  */
 import { z } from "zod";
 import { FirestoreId } from "./_uid.ts";
+import { checkNameKey, NameKey, UniqueNameInput } from "./_name-key.ts";
 import { chicagoStartOfDay } from "./_datetime.ts";
 import {
   ActorRef,
@@ -611,6 +612,8 @@ export interface PriceFormula extends PriceFormulaRule {
   uid: string;
   /** Title Case, e.g. "Five-day week". */
   name: string;
+  /** `foldName(name)`, which the uniqueness guard looks up by equality. */
+  name_key: string;
   description: string | null;
   /** Whether a NEW line may pick it. A referenced formula is retired, never edited. */
   active: boolean;
@@ -634,6 +637,7 @@ const ruleShape = {
 export const PriceFormulaSchema: z.ZodType<PriceFormula> = z.strictObject({
   uid: FirestoreId,
   name: z.string().min(1).max(100).meta({ column: true, label: "Name" }),
+  name_key: NameKey,
   description: z.string().max(500).nullable(),
   active: z.boolean().meta({ column: true, label: "Active" }),
   uid_superseded_by: FirestoreId.nullable(),
@@ -643,6 +647,7 @@ export const PriceFormulaSchema: z.ZodType<PriceFormula> = z.strictObject({
   updated_by: ActorRef.meta({ column: true, label: "Updated By" }),
   ...TimestampFields,
 }).superRefine((doc, ctx) => {
+  checkNameKey(doc, ctx);
   checkRule(doc, ctx);
   if (doc.uid_superseded_by !== null) {
     if (doc.uid_superseded_by === doc.uid) {
@@ -682,7 +687,7 @@ export interface CreatePriceFormulaInputType extends PriceFormulaRule {
 /** Zod schema for {@link CreatePriceFormulaInputType}. */
 export const CreatePriceFormulaInput: z.ZodType<CreatePriceFormulaInputType> = z
   .object({
-    name: z.string().min(1).max(100),
+    name: UniqueNameInput,
     description: z.string().max(500).nullable().optional(),
     active: z.boolean(),
     meter: MeterInput,
@@ -714,7 +719,7 @@ export const UpdatePriceFormulaInput: z.ZodType<UpdatePriceFormulaInputType> = z
   .object({
     uid: FirestoreId,
     version: z.int().min(0).optional(),
-    name: z.string().min(1).max(100).optional(),
+    name: UniqueNameInput.optional(),
     description: z.string().max(500).nullable().optional(),
     active: z.boolean().optional(),
     uid_superseded_by: FirestoreId.nullable().optional(),

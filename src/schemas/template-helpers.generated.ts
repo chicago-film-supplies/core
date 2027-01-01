@@ -249,9 +249,6 @@ export const templateHelpers: Record<string, TemplateHelperEntry[]> = {
   "line-edit": [
 
   ],
-  "locations": [
-    { name: "normalizeLocationName", expr: "it.locations.normalizeLocationName(name)", desc: "Canonical uniqueness key for a location name, scoped within its store.", returns: "string" },
-  ],
   "money": [
     { name: "apportionCents", expr: "it.money.apportionCents(total, weights)", desc: "Split `total` cents in proportion to `weights`, by LARGEST REMAINDER, so the shares **sum to exactly `total`**.", returns: "bigint[]" },
     { name: "distributeCents", expr: "it.money.distributeCents(total, parts)", desc: "Split `total` cents into `parts` whole-cent shares that **sum to exactly `total`**.", returns: "bigint[]" },

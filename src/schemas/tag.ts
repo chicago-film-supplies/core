@@ -3,12 +3,15 @@
  */
 import { z } from "zod";
 import { FirestoreId } from "./_uid.ts";
+import { checkNameKey, NameKey, UniqueNameInput } from "./_name-key.ts";
 import { ActorRef, type ActorRefType, type FirestoreTimestampType, TimestampFields, type UidNameRefType, UidNameRef } from "./common.ts";
 
 /** A tag document in Firestore. */
 export interface Tag {
   uid: string;
   name: string;
+  /** `foldName(name)`, which the uniqueness guard looks up by equality. */
+  name_key: string;
   /**
    * Number of products carrying this. A **plain integer**, and the union it
    * replaced (a record of Firestore FieldValue sentinels, or a number) is why the two
@@ -36,6 +39,7 @@ export interface Tag {
 export const TagSchema: z.ZodType<Tag> = z.strictObject({
   uid: FirestoreId,
   name: z.string().min(1).max(100).meta({ column: true, label: "Name" }),
+  name_key: NameKey,
   count: z.int().optional().meta({ column: true, label: "Count" }),
   products: z.array(UidNameRef).optional().meta({ label: "Products" }),
   query_by_products: z.array(z.string()).optional(),
@@ -43,7 +47,7 @@ export const TagSchema: z.ZodType<Tag> = z.strictObject({
   created_by: ActorRef.meta({ column: true, label: "Created By" }),
   updated_by: ActorRef.meta({ column: true, label: "Updated By" }),
   ...TimestampFields,
-}).meta({
+}).superRefine(checkNameKey).meta({
   title: "Tag",
   collection: "tags",
   displayDefaults: {
@@ -61,7 +65,7 @@ export interface CreateTagInputType {
 /** Input schema for creating a tag. */
 export const CreateTagInput: z.ZodType<CreateTagInputType> = z.object({
   uid: FirestoreId.optional(),
-  name: z.string().min(1).max(100),
+  name: UniqueNameInput,
 });
 
 /** Input type for updating a tag. */
@@ -73,7 +77,7 @@ export interface UpdateTagInputType {
 /** Input schema for updating a tag. */
 export const UpdateTagInput: z.ZodType<UpdateTagInputType> = z.object({
   uid: FirestoreId,
-  name: z.string().min(1).max(100),
+  name: UniqueNameInput,
   version: z.int().min(0),
 });
 

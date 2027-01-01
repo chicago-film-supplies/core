@@ -915,12 +915,7 @@ export interface TrackingCategoryDocument {
   id: string;
   uid: string;
   name: string;
-  crms_product_group_name: string;
   count: number;
-  crms_product_group_id?: number;
-  crms_product_group_id_str?: string;
-  crms_service_group_id?: number;
-  crms_service_group_id_str?: string;
   xero_tracking_option_id?: string;
   products?: Array<{
     uid?: string;

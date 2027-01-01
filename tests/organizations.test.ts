@@ -330,6 +330,7 @@ Deno.test("computeOrganizationNode is the ONE author — path is [...parent.path
   const dept = computeOrganizationNode(deptNode, { uid: PROJECT_ID, path: project.path });
   assertEquals(dept.path, [rootNode, projectNode, deptNode]);
   assertEquals(dept.query_by_path, [ROOT_ID, PROJECT_ID, DEPT_ID]);
+  assertEquals(dept.name_key, "locations", "its OWN name, never the chain's");
 });
 
 Deno.test("computeOrganizationNode refuses a fourth level — a SEASON is part of the project title", () => {
@@ -433,7 +434,7 @@ Deno.test("validateOrganizationTree — invariant 5: the ancestors ARE the paren
   assertEquals(wrongDepth[0].includes("ancestor"), true);
 });
 
-Deno.test("validateOrganizationTree — invariant 6: sibling names are unique, case-folded, among NON-derived siblings", () => {
+Deno.test("validateOrganizationTree — invariant 6: sibling names are unique by foldName, among NON-derived siblings", () => {
   const sibling = { uid: "ffffffffffffffffffff", path: [rootNode, projectNode, { uid: "ffffffffffffffffffff", name: "  locations ", derived: false }], uid_department_type: null };
   const violations = validateOrganizationTree(deptDoc, projectDoc, [sibling]);
   assertEquals(violations.length, 1);

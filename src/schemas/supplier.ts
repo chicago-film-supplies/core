@@ -48,20 +48,14 @@
  *   eventually name a supplier. None do today, which is why `Movement.supplier`
  *   is `.nullable().optional()` and this document carries no back-reference.
  *
+ * ## Uniqueness
+ *
+ * `name_key` holds `foldName(name)`, and the guard looks it up over the whole
+ * collection, INACTIVE ROWS INCLUDED: freeing a deactivated supplier's name would
+ * let "B&H" and "B & H" resolve to one Xero contact.
+ *
  * ## What is deliberately absent
  *
- * - **No `name_key`.** `location.ts` stores one because `locations` is large and
- *   its guard is a keyed lookup. The uniqueness guard here is
- *   `api-cloudrun/src/services/departmentTypes.ts`'s instead: an in-transaction range read over
- *   the WHOLE collection, case-folded in the service. At a couple of dozen rows
- *   that is one scan, and it keeps the fold where the comparison happens rather
- *   than adding a derived field that can drift from the name beside it — and it
- *   needs no new `core/src/utils/*` subpath, which is a pin line in three repos.
- *   ⚠️ The guard must be scoped to the whole collection, INACTIVE ROWS
- *   INCLUDED: `api-cloudrun/src/services/locationTypes.ts` scopes its equivalent to
- *   `active == true` and so silently frees a name on deactivation. A supplier
- *   catalogue has the worse version of that — "B&H" and "B&H Photo" resolving to
- *   one Xero contact.
  * - **No `notes` of any kind.** Threads and comments are where an internal note
  *   belongs, which is why `"suppliers"` is added to
  *   `CFS_SOURCE_COLLECTIONS` in the same change — without that enum member a
@@ -82,6 +76,7 @@
  */
 import { z } from "zod";
 import { FirestoreId, XeroId } from "./_uid.ts";
+import { checkNameKey, NameKey, UniqueNameInput } from "./_name-key.ts";
 import {
   ActorRef,
   type ActorRefType,
@@ -93,6 +88,8 @@ import {
 export interface Supplier {
   uid: string;
   name: string;
+  /** `foldName(name)`, which the uniqueness guard looks up by equality. */
+  name_key: string;
   /**
    * Whether this supplier appears in the picker. Soft delete — a deactivated
    * supplier stays resolvable for the movements already naming it.
@@ -142,13 +139,14 @@ export const SupplierSchema: z.ZodType<Supplier> = z.strictObject({
   // the read-before-create adopt path turns that into a shared contact rather
   // than a 400, which is the right failure.
   name: z.string().min(1).max(100).meta({ column: true, label: "Name" }),
+  name_key: NameKey,
   active: z.boolean().meta({ column: true, label: "Active" }),
   xero_id: XeroId.nullable(),
   version: z.int().min(0).default(0),
   created_by: ActorRef.meta({ column: true, label: "Created By" }),
   updated_by: ActorRef.meta({ column: true, label: "Updated By" }),
   ...TimestampFields,
-}).meta({
+}).superRefine(checkNameKey).meta({
   title: "Supplier",
   collection: "suppliers",
   displayDefaults: {
@@ -173,7 +171,7 @@ export interface CreateSupplierInputType {
 }
 /** Zod schema for CreateSupplierInputType. */
 export const CreateSupplierInput: z.ZodType<CreateSupplierInputType> = z.object({
-  name: z.string().min(1).max(100),
+  name: UniqueNameInput,
 });
 
 /** Input for updating a supplier — a PATCH, so both fields are optional. */
@@ -186,7 +184,7 @@ export interface UpdateSupplierInputType {
 /** Zod schema for UpdateSupplierInputType. */
 export const UpdateSupplierInput: z.ZodType<UpdateSupplierInputType> = z.object({
   uid: FirestoreId,
-  name: z.string().min(1).max(100).optional(),
+  name: UniqueNameInput.optional(),
   active: z.boolean().optional(),
   version: z.int().min(0),
 });

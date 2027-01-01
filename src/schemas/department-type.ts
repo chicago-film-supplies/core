@@ -48,6 +48,7 @@
  */
 import { z } from "zod";
 import { FirestoreId } from "./_uid.ts";
+import { checkNameKey, NameKey, UniqueNameInput } from "./_name-key.ts";
 import { ActorRef, type ActorRefType, type FirestoreTimestampType, TimestampFields } from "./common.ts";
 
 /** A department-type document in Firestore. */
@@ -55,7 +56,7 @@ export interface DepartmentType {
   uid: string;
   name: string;
   /**
-   * {@link foldDepartmentTypeName} of `name` — the key the uniqueness guard
+   * `foldName` of `name` — the key the uniqueness guard
    * queries by EQUALITY (api-cloudrun#1182).
    *
    * 🔴 **It exists to shrink a LOCK, not to make a lookup faster.** The guard
@@ -113,39 +114,19 @@ export interface DepartmentType {
   updated_at: FirestoreTimestampType;
 }
 
-/**
- * The ONE fold of a department-type name: trimmed and lower-cased, which is how
- * a duplicate actually presents (`Transportation` beside `transportation `).
- * Stored as `DepartmentType.name_key`, and the uniqueness guard compares on it.
- *
- * ⚠️ `toLowerCase`, not `toLocaleLowerCase` — the result is a stored key, so it
- * must not depend on the runtime's locale (Turkish `I` folds differently).
- */
-export function foldDepartmentTypeName(name: string): string {
-  return name.trim().toLowerCase();
-}
-
 /** Zod schema for DepartmentType. */
 export const DepartmentTypeSchema: z.ZodType<DepartmentType> = z.strictObject({
   uid: FirestoreId,
   name: z.string().min(1).max(100).meta({ column: true, label: "Name" }),
   // Derived from `name` (see the interface); the refine below refuses one that
   // disagrees with it.
-  name_key: z.string().max(100),
+  name_key: NameKey,
   active: z.boolean().meta({ column: true, label: "Active" }),
   version: z.int().min(0).default(0),
   created_by: ActorRef.meta({ column: true, label: "Created By" }),
   updated_by: ActorRef.meta({ column: true, label: "Updated By" }),
   ...TimestampFields,
-}).superRefine((doc, ctx) => {
-  if (doc.name_key !== foldDepartmentTypeName(doc.name)) {
-    ctx.addIssue({
-      code: "custom",
-      path: ["name_key"],
-      message: `name_key must be foldDepartmentTypeName(name) — "${foldDepartmentTypeName(doc.name)}"`,
-    });
-  }
-}).meta({
+}).superRefine(checkNameKey).meta({
   title: "Department Type",
   collection: "department-types",
   displayDefaults: {
@@ -161,7 +142,7 @@ export interface CreateDepartmentTypeInputType {
 }
 /** Input schema for creating a department type. */
 export const CreateDepartmentTypeInput: z.ZodType<CreateDepartmentTypeInputType> = z.object({
-  name: z.string().min(1).max(100),
+  name: UniqueNameInput,
 });
 
 /**
@@ -180,7 +161,7 @@ export interface UpdateDepartmentTypeInputType {
 /** Input schema for updating a department type. */
 export const UpdateDepartmentTypeInput: z.ZodType<UpdateDepartmentTypeInputType> = z.object({
   uid: FirestoreId,
-  name: z.string().min(1).max(100).optional(),
+  name: UniqueNameInput.optional(),
   active: z.boolean().optional(),
   version: z.int().min(0),
 });

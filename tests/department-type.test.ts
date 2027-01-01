@@ -2,7 +2,6 @@ import { assertEquals } from "@std/assert";
 import {
   CreateDepartmentTypeInput,
   DepartmentTypeSchema,
-  foldDepartmentTypeName,
   UpdateDepartmentTypeInput,
 } from "../src/schemas/department-type.ts";
 import { mockTimestamp } from "./helpers/timestamp.ts";
@@ -71,11 +70,6 @@ Deno.test("UpdateDepartmentTypeInput is how a type is DEACTIVATED — there is n
   assertEquals(UpdateDepartmentTypeInput.safeParse({ uid: "testdept100000000000", active: false, version: 3 }).success, true);
   assertEquals(UpdateDepartmentTypeInput.safeParse({ uid: "testdept100000000000", name: "Transportation", version: 3 }).success, true);
   assertEquals(UpdateDepartmentTypeInput.safeParse({ uid: "testdept100000000000" }).success, false, "`version` is required — optimistic concurrency, as everywhere else");
-});
-
-Deno.test("foldDepartmentTypeName trims and lower-cases — how a duplicate actually presents", () => {
-  assertEquals(foldDepartmentTypeName("  Transportation "), "transportation");
-  assertEquals(foldDepartmentTypeName("Set Dec"), foldDepartmentTypeName("set dec"));
 });
 
 Deno.test("DepartmentTypeSchema requires name_key — the guard's equality query cannot see a document without it", () => {

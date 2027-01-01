@@ -3,12 +3,15 @@
  */
 import { z } from "zod";
 import { FirestoreId } from "./_uid.ts";
+import { checkNameKey, NameKey, UniqueNameInput } from "./_name-key.ts";
 import { JurisdictionEnum, type JurisdictionType, type FirestoreTimestampType, TimestampFields, UidNameRef, type UidNameRefType } from "./common.ts";
 
 /** A store document in Firestore. */
 export interface Store {
   uid: string;
   name: string;
+  /** `foldName(name)`, which the uniqueness guard looks up by equality. */
+  name_key: string;
   default: boolean;
   /**
    * The store's one default location — and, since 2026-09-27, where EVERY
@@ -104,6 +107,7 @@ export interface Store {
 export const StoreSchema: z.ZodType<Store> = z.strictObject({
   uid: FirestoreId,
   name: z.string().min(1).max(100).meta({ column: true, label: "Name" }),
+  name_key: NameKey,
   // Required (no `.default()`) because the Typesense config declares them so
   // and a `.default()` never materializes on a write — see the note in
   // `product.ts`. `active` carries `initial` so the create form still seeds
@@ -121,7 +125,7 @@ export const StoreSchema: z.ZodType<Store> = z.strictObject({
   version: z.int().min(0).default(0),
   active: z.boolean().meta({ initial: true, column: true, label: "Active" }),
   ...TimestampFields,
-}).meta({
+}).superRefine(checkNameKey).meta({
   title: "Store",
   collection: "stores",
   displayDefaults: {
@@ -150,7 +154,7 @@ export interface CreateStoreInputType {
 /** Input schema for creating a store. */
 export const CreateStoreInput: z.ZodType<CreateStoreInputType> = z.object({
   uid: FirestoreId,
-  name: z.string().min(1).max(100),
+  name: UniqueNameInput,
   crms_store_id: z.int(),
   default: z.boolean().optional(),
   jurisdiction: JurisdictionEnum,
@@ -178,7 +182,7 @@ export interface UpdateStoreInputType {
 /** Input schema for updating a store. */
 export const UpdateStoreInput: z.ZodType<UpdateStoreInputType> = z.object({
   uid: FirestoreId,
-  name: z.string().min(1).max(100).optional(),
+  name: UniqueNameInput.optional(),
   crms_store_id: z.int().optional(),
   default: z.boolean().optional(),
   active: z.boolean().optional(),

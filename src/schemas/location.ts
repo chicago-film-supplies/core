@@ -3,6 +3,7 @@
  */
 import { z } from "zod";
 import { FirestoreId } from "./_uid.ts";
+import { NameKey, UniqueNameInput } from "./_name-key.ts";
 import {
   FirestoreTimestamp,
   type FirestoreTimestampType,
@@ -41,8 +42,7 @@ export interface Location {
   uid_store: string;
   name: string;
   /**
-   * Canonical uniqueness key — `normalizeLocationName(name)` from
-   * `@cfs/core/utils/locations`. Backs the case- and separator-insensitive
+   * Canonical uniqueness key — `foldName(name)`. Backs the case- and separator-insensitive
    * "one active name per store" check on every write path. Optional so a
    * doc predating the backfill still validates on its next full-doc write:
    * `updateLocation`'s `{...existing, ...updates}` merge, `stageLocationUpdates`
@@ -78,9 +78,8 @@ export const LocationSchema: z.ZodType<Location> = z.strictObject({
   uid: FirestoreId,
   uid_store: FirestoreId,
   name: z.string().min(1).max(100).meta({ column: true, label: "Name" }),
-  // Derived denorm (see the interface note). Optional through the backfill
-  // window; no `.min(1)` because a name of pure separators normalizes to "".
-  name_key: z.string().max(100).optional(),
+  // Derived denorm; optional for the reason the interface note gives.
+  name_key: NameKey.optional(),
   role: LocationRoleEnum.meta({ column: true, label: "Role" }),
   // Required-but-nullable, and every one of the 209 prod docs carries the KEY as
   // `null` (2026-08-23). A value census reads that as "dead"; it is not — the
@@ -127,7 +126,7 @@ export interface CreateLocationInputType {
 export const CreateLocationInput: z.ZodType<CreateLocationInputType> = z.object({
   uid: FirestoreId,
   uid_store: FirestoreId,
-  name: z.string().min(1).max(100),
+  name: UniqueNameInput,
   role: LocationRoleEnum.optional(),
   uid_location_type: FirestoreId.nullable().optional(),
 });
@@ -155,7 +154,7 @@ export interface UpdateLocationInputType {
 /** Input schema for updating a location. */
 export const UpdateLocationInput: z.ZodType<UpdateLocationInputType> = z.object({
   uid: FirestoreId,
-  name: z.string().min(1).max(100).optional(),
+  name: UniqueNameInput.optional(),
   default: z.boolean().optional(),
   role: LocationRoleEnum.optional(),
   active: z.boolean().optional(),

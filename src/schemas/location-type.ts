@@ -3,6 +3,7 @@
  */
 import { z } from "zod";
 import { FirestoreId } from "./_uid.ts";
+import { checkNameKey, NameKey, UniqueNameInput } from "./_name-key.ts";
 import { ActorRef, type ActorRefType, type FirestoreTimestampType, TimestampFields } from "./common.ts";
 
 /** Product capacity constraint for a location type. */
@@ -23,6 +24,8 @@ export interface LocationTypeDimensions {
 export interface LocationType {
   uid: string;
   name: string;
+  /** `foldName(name)`, which the uniqueness guard looks up by equality. */
+  name_key: string;
   product_capacities: LocationTypeProductCapacity[];
   query_by_product_capacities?: string[];
   dimensions?: LocationTypeDimensions | null;
@@ -38,6 +41,7 @@ export interface LocationType {
 export const LocationTypeSchema: z.ZodType<LocationType> = z.strictObject({
   uid: FirestoreId,
   name: z.string().min(1).max(100).meta({ column: true, label: "Name" }),
+  name_key: NameKey,
   product_capacities: z.array(z.strictObject({
     uid: FirestoreId,
     max: z.int().nullable().meta({ column: true, label: "Max" }),
@@ -54,7 +58,7 @@ export const LocationTypeSchema: z.ZodType<LocationType> = z.strictObject({
   created_by: ActorRef.meta({ column: true, label: "Created By" }),
   updated_by: ActorRef.meta({ column: true, label: "Updated By" }),
   ...TimestampFields,
-}).meta({
+}).superRefine(checkNameKey).meta({
   title: "Location Type",
   collection: "location-types",
   displayDefaults: {
@@ -72,7 +76,7 @@ export interface CreateLocationTypeInputType {
 }
 /** Input schema for creating a location type. */
 export const CreateLocationTypeInput: z.ZodType<CreateLocationTypeInputType> = z.object({
-  name: z.string().min(1).max(100),
+  name: UniqueNameInput,
   product_capacities: z.record(z.string(), z.object({ max: z.int() })).optional(),
   dimensions: z.object({
     width: z.number().optional(),
@@ -94,7 +98,7 @@ export interface UpdateLocationTypeInputType {
 /** Input schema for updating a location type. */
 export const UpdateLocationTypeInput: z.ZodType<UpdateLocationTypeInputType> = z.object({
   uid: FirestoreId,
-  name: z.string().min(1).max(100).optional(),
+  name: UniqueNameInput.optional(),
   product_capacities: z.record(z.string(), z.object({ max: z.int().nullable() })).optional(),
   dimensions: z.object({
     width: z.number().optional(),

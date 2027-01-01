@@ -1076,8 +1076,7 @@ Never reach for `.nullable()` or `.default()` as a cushion to make a tightening 
 declarations state none; the 45 that do each cite a corpus count and name their
 expand/migrate/contract step, and those are the ones a later census does not have
 to re-derive. ⭐ **Record a REFUSAL the same way** — the reason
-`tracking-categories.crms_product_group_id` and `orders.crms_status` stay
-optional is now a docblock beside each, because a plan doc is deleted when its
+`orders.crms_status` stays optional is now a docblock beside it, because a plan doc is deleted when its
 wave lands and the next census would otherwise re-propose them from the same
 numbers.
 

@@ -352,6 +352,7 @@ Deno.test("validateTaxSetup: a product type defaulted by two active classes, and
     ["duplicate_type_default"],
   );
   assertEquals(codesOf(validateTaxSetup(withClass(CLASS_UID.bottled, { name: "Sale" }))), ["duplicate_class_name"]);
+  assertEquals(codesOf(validateTaxSetup(withClass(CLASS_UID.bottled, { name: " SALE. " }))), ["duplicate_class_name"]);
   const dupeCode = { ...CATALOG, codes: [...CODES, { ...CODES[0], uid: "codedupe000000000000" }] };
   assertEquals(codesOf(validateTaxSetup(dupeCode)), ["duplicate_code_name"]);
 });

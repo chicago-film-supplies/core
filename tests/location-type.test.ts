@@ -7,6 +7,7 @@ const ts = { created_by: actor, updated_by: actor, created_at: mockTimestamp, up
 const valid = {
   uid: "testlt10000000000000",
   name: "Shelf",
+  name_key: "shelf",
   product_capacities: [],
   active: true,
   ...ts,
@@ -22,6 +23,7 @@ Deno.test("LocationTypeSchema validates a complete document", () => {
   const doc = {
     uid: "testlt10000000000000",
     name: "Shelf",
+    name_key: "shelf",
     product_capacities: [{ uid: "testp100000000000000", max: 10 }],
     active: true,
     dimensions: { width: 100, depth: 50, height: 200, weight_capacity: 500 },
@@ -34,6 +36,7 @@ Deno.test("LocationTypeSchema accepts null max in capacities", () => {
   const doc = {
     uid: "testlt10000000000000",
     name: "Floor",
+    name_key: "floor",
     product_capacities: [{ uid: "testp100000000000000", max: null }],
     active: true,
     ...ts,
@@ -45,6 +48,7 @@ Deno.test("LocationTypeSchema accepts null dimensions", () => {
   const doc = {
     uid: "testlt10000000000000",
     name: "Bin",
+    name_key: "bin",
     product_capacities: [],
     active: false,
     dimensions: null,

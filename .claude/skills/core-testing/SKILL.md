@@ -31,6 +31,7 @@ The `getTestDoc` family returns `z.output<S>`, so no cast is needed. It checks e
 - **A negative fixture spreads its invalid value on top of a valid base**: `{ ...getTestDoc(S), first_name: "" }`. Passing the bad value through the builder throws, because the builder parses.
 - **`options.now` is required** for a schema with `created_at` / `updated_at`. In core that means `mockTimestamp` or `tsAt` from `tests/helpers/timestamp.ts`. Core does not fabricate a timestamp in `src/`, and must not start.
 - The default product fixture is a **`sale`**. For a rental, supply `price.replacement_cents`.
+- **`name_key` is derived for you.** When a schema requires one, the builder folds the document's name (an organization's last `path` node) after overrides merge, so override `name` alone. State `name_key` only to build a stale one.
 - **A movement (`transactions`) is still built with `getTestDoc(MovementSchema, overrides, { now })`**, so a movement the contract would refuse fails at construction. It is the one schema that needs overrides to build at all: the uid's kind code (`movementId`), the code's money facts (`movementMoneyFacts`), and a `custody` / `ladder` / `uid_booking` / `path_source_item` set that agree with each other. `OVERRIDES.transaction` in `tests/testing.test.ts` is the minimal worked set, and that override list has an asserted length. An **inbound** movement also needs `sources: [{ collection: "purchases", … }]`, and a purchase movement needs its `cost`.
 
 ## Shared helpers — reuse before you write

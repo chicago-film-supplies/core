@@ -3,6 +3,7 @@
  */
 import { z } from "zod";
 import { FirestoreId, RoleId, ThreadId, XeroId } from "./_uid.ts";
+import { checkNameKey, EMPTY_NAME_KEY_MESSAGE, hasNameKey, NameKey } from "./_name-key.ts";
 import {
   ActorRef,
   type ActorRefType,
@@ -133,6 +134,12 @@ export interface Organization {
    * (`contacts.query_by_organizations`, `organizations.query_by_contacts`).
    */
   query_by_path: string[];
+  /**
+   * `foldName` of this node's OWN name, `path.at(-1).name`. Written only by
+   * `computeOrganizationNode`, beside the `path` it is derived from. The guard on
+   * top-level names looks it up by equality, then keeps the live roots.
+   */
+  name_key: string;
   /**
    * Provenance for an AUTO-MINTED node, so a later realignment can find the
    * population when someone names the real production. `null` on an
@@ -464,6 +471,9 @@ function checkOrganizationNode(doc: Organization, ctx: z.RefinementCtx): void {
     }
   }
 
+  // 16. `name_key` is the fold of this node's own name.
+  if (path.length > 0) checkNameKey({ name: path[path.length - 1].name, name_key: doc.name_key }, ctx);
+
   // 8 (the half that is a one-document check). A typed department names a
   //   catalog entry; nothing else may.
   if (doc.uid_department_type !== undefined && path.length > 0) {
@@ -590,6 +600,9 @@ export const OrganizationSchema: z.ZodType<Organization> = z.strictObject({
   // so the swap lands in the same commit as the `name` removal.
   path: z.array(OrgPathNode).min(1).max(3).meta({ column: true, label: "Tree" }),
   query_by_path: z.array(z.string()),
+  // Masked because the name it folds is. The PII ratchet matches the segment
+  // `name` exactly, so it would not notice this one untagged.
+  name_key: NameKey.meta({ pii: "mask" }),
   derived_from: z.strictObject({
     source_uid: FirestoreId,
     reason: z.enum(["minted-root", "minted-project", "minted-department"]),
@@ -709,7 +722,8 @@ export interface CreateOrganizationInputType {
 /** Input schema for creating an organization. */
 export const CreateOrganizationInput: z.ZodType<CreateOrganizationInputType> = z.object({
   uid: FirestoreId,
-  name: z.string().min(1, "Organization name is required").max(100).meta({ pii: "mask" }),
+  name: z.string().min(1, "Organization name is required").max(100)
+    .refine(hasNameKey, EMPTY_NAME_KEY_MESSAGE).meta({ pii: "mask" }),
   uid_parent: FirestoreId.nullable().optional(),
   uid_department_type: FirestoreId.nullable().optional(),
   jurisdiction_claim: JurisdictionEnum.nullable().optional(),
@@ -764,7 +778,8 @@ export interface UpdateOrganizationInputType {
 /** Input schema for updating an organization. */
 export const UpdateOrganizationInput: z.ZodType<UpdateOrganizationInputType> = z.object({
   uid: FirestoreId.optional(),
-  name: z.string().min(1, "Organization name is required").max(100).meta({ pii: "mask" }).optional(),
+  name: z.string().min(1, "Organization name is required").max(100)
+    .refine(hasNameKey, EMPTY_NAME_KEY_MESSAGE).meta({ pii: "mask" }).optional(),
   uid_parent: FirestoreId.nullable().optional(),
   uid_department_type: FirestoreId.nullable().optional(),
   jurisdiction_claim: JurisdictionEnum.nullable().optional(),

@@ -60,10 +60,6 @@ const OVERRIDES: Record<string, Record<string, unknown>> = {
     sources: [{ collection: "purchases", uid: "testpurch10000000000" }],
     query_by_sources: ["purchases:testpurch10000000000"],
   },
-  // ⚠️ **Added when `name_key` became required** (api-cloudrun#1182).
-  // `name_key === foldDepartmentTypeName(name)` is a CROSS-FIELD equality, the
-  // class the walker cannot derive.
-  "department-type": { name: "Locations", name_key: "locations" },
   // `names` is sorted and unique, and `names_key` is derived from it.
   "name-synonym": { names: ["tim", "timothy"], names_key: "tim timothy" },
   // `query_by_about` mirrors `about`, in order.
@@ -234,8 +230,8 @@ Deno.test("corpus gate — every registry schema has a minimal fixture that pars
   // whose `names_key` is derived from its sorted `names`. 12 with `feed-entry`,
   // whose `query_by_about` mirrors `about`. 13 with `files`, whose tree and
   // mirror are the organization's. 14 with `xero-attachments`, whose uid and name
-  // are its file's.
-  assertEquals(Object.keys(OVERRIDES).length, 14, "a schema now needs hand-written fixture knowledge");
+  // are its file's, and 13 once the builder derived `name_key` itself.
+  assertEquals(Object.keys(OVERRIDES).length, 13, "a schema now needs hand-written fixture knowledge");
 });
 
 Deno.test("corpus gate companion — an unsatisfiable invariant still throws, naming its path", () => {

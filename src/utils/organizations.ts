@@ -8,6 +8,7 @@ import {
   type AddressType,
   type FirestoreTimestampType,
   type DocumentOrganizationSnapshotType,
+  foldName,
   type JurisdictionType,
   ORG_LEVELS,
   type OrgLevel,
@@ -205,8 +206,8 @@ export function composeOrgName(
 }
 
 /**
- * **The ONE author of `path` and `query_by_path`.** No writer builds
- * either by hand — the same rule `computeItemPaths` carries for `items[].path`,
+ * **The ONE author of `path`, `query_by_path` and `name_key`.** No writer builds
+ * any of them by hand — the same rule `computeItemPaths` carries for `items[].path`,
  * and for the same reason: a chain the client sends can skip, misname or
  * over-claim an intermediate, so the server derives it from the RESOLVED parent
  * or not at all.
@@ -218,7 +219,7 @@ export function composeOrgName(
 export function computeOrganizationNode(
   node: { uid: string; name: string; derived: boolean },
   parent: Pick<Organization, "uid" | "path"> | null,
-): { path: OrgPathNodeType[]; query_by_path: string[] } {
+): { path: OrgPathNodeType[]; query_by_path: string[]; name_key: string } {
   if (parent !== null && (parent.path === undefined || parent.path.length === 0)) {
     throw new Error(`organization ${parent.uid} has no path — it cannot be a parent until it is backfilled`);
   }
@@ -236,7 +237,7 @@ export function computeOrganizationNode(
   if (path.some((n, i) => path.findIndex((m) => m.uid === n.uid) !== i)) {
     throw new Error(`organization ${node.uid} would appear twice in its own path — a node cannot be its own ancestor`);
   }
-  return { path, query_by_path: path.map((n) => n.uid) };
+  return { path, query_by_path: path.map((n) => n.uid), name_key: foldName(node.name) };
 }
 
 /**
@@ -281,8 +282,8 @@ export function validateOrganizationTree(
   const own = path[path.length - 1];
   const isDepartment = path.length === ORG_LEVELS.length;
 
-  // 6. Sibling name uniqueness among NON-derived siblings, case-folded and
-  //    trimmed. Derived siblings are excluded because a minted `(default)` is
+  // 6. Sibling name uniqueness among NON-derived siblings, compared by
+  //    `foldName`. Derived siblings are excluded because a minted `(default)` is
   //    not a name the operator chose and two of them under one parent is a
   //    transient state of the mint, not a collision.
   //
@@ -291,17 +292,16 @@ export function validateOrganizationTree(
   //     so a live node may take that name again. Skipping only the sibling
   //     side would still refuse the TOMBSTONE's own write, and a parent rename
   //     cascades into it.
-  const fold = (s: string) => s.trim().toLocaleLowerCase();
   const nodeIsTombstone = isOrgTombstone(node);
   if (!own.derived && !nodeIsTombstone) {
     const clash = siblings.find((sib) => {
       if (sib.uid === node.uid || sib.path === undefined || sib.path.length !== path.length) return false;
       if (isOrgTombstone(sib)) return false;
       const sibOwn = sib.path[sib.path.length - 1];
-      return !sibOwn.derived && fold(sibOwn.name) === fold(own.name);
+      return !sibOwn.derived && foldName(sibOwn.name) === foldName(own.name);
     });
     if (clash !== undefined) {
-      violations.push(`a sibling (${clash.uid}) under the same parent is already named "${own.name}" (case-folded)`);
+      violations.push(`a sibling (${clash.uid}) under the same parent is already named "${own.name}" (compared by foldName)`);
     }
   }
 

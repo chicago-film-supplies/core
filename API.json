@@ -1965,7 +1965,7 @@
         {
           "kind": "interface",
           "name": "CreateTrackingCategoryInputType",
-          "declaration": "interface CreateTrackingCategoryInputType {\n  uid: string;\n  name: string;\n  crms_product_group_id: number;\n  crms_product_group_name: string;\n}",
+          "declaration": "interface CreateTrackingCategoryInputType {\n  uid: string;\n  name: string;\n}",
           "doc": "Input type for creating a tracking category."
         },
         {
@@ -4623,7 +4623,7 @@
         {
           "kind": "interface",
           "name": "LocationType",
-          "declaration": "interface LocationType {\n  uid: string;\n  name: string;\n  product_capacities: LocationTypeProductCapacity[];\n  query_by_product_capacities?: string[];\n  dimensions?: LocationTypeDimensions | null;\n  version: number;\n  active: boolean;\n  created_by: ActorRefType;\n  updated_by: ActorRefType;\n  created_at: FirestoreTimestampType;\n  updated_at: FirestoreTimestampType;\n}",
+          "declaration": "interface LocationType {\n  uid: string;\n  name: string;\n  name_key: string;\n  product_capacities: LocationTypeProductCapacity[];\n  query_by_product_capacities?: string[];\n  dimensions?: LocationTypeDimensions | null;\n  version: number;\n  active: boolean;\n  created_by: ActorRefType;\n  updated_by: ActorRefType;\n  created_at: FirestoreTimestampType;\n  updated_at: FirestoreTimestampType;\n}",
           "doc": "A location type document in Firestore."
         },
         {
@@ -5667,7 +5667,7 @@
         {
           "kind": "interface",
           "name": "Organization",
-          "declaration": "interface Organization {\n  uid: string;\n  path: OrgPathNodeType[];\n  query_by_path: string[];\n  derived_from: typeLiteral | null;\n  uid_department_type: string | null;\n  activity_at: FirestoreTimestampType;\n  merged_from?: string[];\n  merged_to?: string;\n  crms_id: number | null;\n  xero_id: string | null;\n  jurisdiction_claim?: JurisdictionType | null;\n  tax_exempt?: boolean;\n  description?: string;\n  emails: string[];\n  phones: string[];\n  billing_address: AddressType | null;\n  contacts: OrganizationContactType[];\n  query_by_contacts: string[];\n  query_by_roles: string[];\n  individual: boolean;\n  uid_thread: string;\n  version: number;\n  created_by: ActorRefType;\n  updated_by: ActorRefType;\n  created_at: FirestoreTimestampType;\n  updated_at: FirestoreTimestampType;\n}",
+          "declaration": "interface Organization {\n  uid: string;\n  path: OrgPathNodeType[];\n  query_by_path: string[];\n  name_key: string;\n  derived_from: typeLiteral | null;\n  uid_department_type: string | null;\n  activity_at: FirestoreTimestampType;\n  merged_from?: string[];\n  merged_to?: string;\n  crms_id: number | null;\n  xero_id: string | null;\n  jurisdiction_claim?: JurisdictionType | null;\n  tax_exempt?: boolean;\n  description?: string;\n  emails: string[];\n  phones: string[];\n  billing_address: AddressType | null;\n  contacts: OrganizationContactType[];\n  query_by_contacts: string[];\n  query_by_roles: string[];\n  individual: boolean;\n  uid_thread: string;\n  version: number;\n  created_by: ActorRefType;\n  updated_by: ActorRefType;\n  created_at: FirestoreTimestampType;\n  updated_at: FirestoreTimestampType;\n}",
           "doc": "Full organization document schema (Firestore document shape)."
         },
         {
@@ -6243,7 +6243,7 @@
         {
           "kind": "interface",
           "name": "PriceFormula",
-          "declaration": "interface PriceFormula {\n  uid: string;\n  name: string;\n  description: string | null;\n  active: boolean;\n  uid_superseded_by: string | null;\n  version: number;\n  created_by: ActorRefType;\n  updated_by: ActorRefType;\n  created_at: FirestoreTimestampType;\n  updated_at: FirestoreTimestampType;\n}",
+          "declaration": "interface PriceFormula {\n  uid: string;\n  name: string;\n  name_key: string;\n  description: string | null;\n  active: boolean;\n  uid_superseded_by: string | null;\n  version: number;\n  created_by: ActorRefType;\n  updated_by: ActorRefType;\n  created_at: FirestoreTimestampType;\n  updated_at: FirestoreTimestampType;\n}",
           "doc": "A price formula document in Firestore."
         },
         {
@@ -8193,7 +8193,7 @@
         {
           "kind": "interface",
           "name": "Store",
-          "declaration": "interface Store {\n  uid: string;\n  name: string;\n  default: boolean;\n  default_location: UidNameRefType | null;\n  uid_destination: string;\n  jurisdiction: JurisdictionType;\n  crms_store_id: number;\n  version: number;\n  active: boolean;\n  created_at: FirestoreTimestampType;\n  updated_at: FirestoreTimestampType;\n}",
+          "declaration": "interface Store {\n  uid: string;\n  name: string;\n  name_key: string;\n  default: boolean;\n  default_location: UidNameRefType | null;\n  uid_destination: string;\n  jurisdiction: JurisdictionType;\n  crms_store_id: number;\n  version: number;\n  active: boolean;\n  created_at: FirestoreTimestampType;\n  updated_at: FirestoreTimestampType;\n}",
           "doc": "A store document in Firestore."
         },
         {
@@ -8373,7 +8373,7 @@
         {
           "kind": "interface",
           "name": "Supplier",
-          "declaration": "interface Supplier {\n  uid: string;\n  name: string;\n  active: boolean;\n  xero_id: string | null;\n  version: number;\n  created_by: ActorRefType;\n  updated_by: ActorRefType;\n  created_at: FirestoreTimestampType;\n  updated_at: FirestoreTimestampType;\n}",
+          "declaration": "interface Supplier {\n  uid: string;\n  name: string;\n  name_key: string;\n  active: boolean;\n  xero_id: string | null;\n  version: number;\n  created_by: ActorRefType;\n  updated_by: ActorRefType;\n  created_at: FirestoreTimestampType;\n  updated_at: FirestoreTimestampType;\n}",
           "doc": "A supplier document in Firestore."
         },
         {
@@ -8493,7 +8493,7 @@
         {
           "kind": "interface",
           "name": "Tag",
-          "declaration": "interface Tag {\n  uid: string;\n  name: string;\n  count?: number;\n  products?: UidNameRefType[];\n  query_by_products?: string[];\n  version: number;\n  created_by: ActorRefType;\n  updated_by: ActorRefType;\n  created_at: FirestoreTimestampType;\n  updated_at: FirestoreTimestampType;\n}",
+          "declaration": "interface Tag {\n  uid: string;\n  name: string;\n  name_key: string;\n  count?: number;\n  products?: UidNameRefType[];\n  query_by_products?: string[];\n  version: number;\n  created_by: ActorRefType;\n  updated_by: ActorRefType;\n  created_at: FirestoreTimestampType;\n  updated_at: FirestoreTimestampType;\n}",
           "doc": "A tag document in Firestore."
         },
         {
@@ -8835,7 +8835,7 @@
         {
           "kind": "interface",
           "name": "TrackingCategory",
-          "declaration": "interface TrackingCategory {\n  uid: string;\n  name: string;\n  count?: number;\n  crms_product_group_id?: number;\n  crms_service_group_id?: number;\n  crms_product_group_name: string;\n  products: Record<string, UidNameRefType>;\n  xero_tracking_option_id: string | null;\n  version: number;\n  created_by: ActorRefType;\n  updated_by: ActorRefType;\n  created_at: FirestoreTimestampType;\n  updated_at: FirestoreTimestampType;\n}",
+          "declaration": "interface TrackingCategory {\n  uid: string;\n  name: string;\n  name_key: string;\n  count?: number;\n  products: Record<string, UidNameRefType>;\n  xero_tracking_option_id: string | null;\n  version: number;\n  created_by: ActorRefType;\n  updated_by: ActorRefType;\n  created_at: FirestoreTimestampType;\n  updated_at: FirestoreTimestampType;\n}",
           "doc": "A tracking category document in Firestore."
         },
         {
@@ -10548,9 +10548,9 @@
         },
         {
           "kind": "function",
-          "name": "foldDepartmentTypeName",
-          "signature": "foldDepartmentTypeName(name: string): string",
-          "doc": "The ONE fold of a department-type name: trimmed and lower-cased, which is how\na duplicate actually presents (`Transportation` beside `transportation `).\nStored as `DepartmentType.name_key`, and the uniqueness guard compares on it.\n\n⚠️ `toLowerCase`, not `toLocaleLowerCase` — the result is a stored key, so it\nmust not depend on the runtime's locale (Turkish `I` folds differently).",
+          "name": "foldName",
+          "signature": "foldName(name: string): string",
+          "doc": "The comparable form of a record's name. Two names are the same name when their\nfolds are equal.\n\nIn order:\n - decompose (NFKD) and strip combining marks, so \"Café\" is \"cafe\";\n - turn each run of anything that is not a letter or a number, in any script,\n   into one space, then trim;\n - lower-case.\n\n\"Hair & Makeup\", \"hair  makeup\" and \"Hair/Makeup\" are one name. A MISSING\nseparator still counts: \"Shelf A\" is not \"ShelfA\".\n\n⚠️ `toLowerCase`, not `toLocaleLowerCase`: the result is stored, so it must not\ndepend on the runtime's locale.\n\n⚠️ A name of pure punctuation folds to `\"\"`, so {@link UniqueNameInput} refuses\none: otherwise \"---\" and \"!!!\" would be one name.",
           "paramTags": [],
           "returnsTag": null
         },
@@ -15141,7 +15141,7 @@
         {
           "kind": "interface",
           "name": "LocationType",
-          "declaration": "interface LocationType {\n  uid: string;\n  name: string;\n  product_capacities: LocationTypeProductCapacity[];\n  query_by_product_capacities?: string[];\n  dimensions?: LocationTypeDimensions | null;\n  version: number;\n  active: boolean;\n  created_by: ActorRefType;\n  updated_by: ActorRefType;\n  created_at: FirestoreTimestampType;\n  updated_at: FirestoreTimestampType;\n}",
+          "declaration": "interface LocationType {\n  uid: string;\n  name: string;\n  name_key: string;\n  product_capacities: LocationTypeProductCapacity[];\n  query_by_product_capacities?: string[];\n  dimensions?: LocationTypeDimensions | null;\n  version: number;\n  active: boolean;\n  created_by: ActorRefType;\n  updated_by: ActorRefType;\n  created_at: FirestoreTimestampType;\n  updated_at: FirestoreTimestampType;\n}",
           "doc": "A location type document in Firestore."
         },
         {
@@ -16068,7 +16068,7 @@
         {
           "kind": "interface",
           "name": "Organization",
-          "declaration": "interface Organization {\n  uid: string;\n  path: OrgPathNodeType[];\n  query_by_path: string[];\n  derived_from: typeLiteral | null;\n  uid_department_type: string | null;\n  activity_at: FirestoreTimestampType;\n  merged_from?: string[];\n  merged_to?: string;\n  crms_id: number | null;\n  xero_id: string | null;\n  jurisdiction_claim?: JurisdictionType | null;\n  tax_exempt?: boolean;\n  description?: string;\n  emails: string[];\n  phones: string[];\n  billing_address: AddressType | null;\n  contacts: OrganizationContactType[];\n  query_by_contacts: string[];\n  query_by_roles: string[];\n  individual: boolean;\n  uid_thread: string;\n  version: number;\n  created_by: ActorRefType;\n  updated_by: ActorRefType;\n  created_at: FirestoreTimestampType;\n  updated_at: FirestoreTimestampType;\n}",
+          "declaration": "interface Organization {\n  uid: string;\n  path: OrgPathNodeType[];\n  query_by_path: string[];\n  name_key: string;\n  derived_from: typeLiteral | null;\n  uid_department_type: string | null;\n  activity_at: FirestoreTimestampType;\n  merged_from?: string[];\n  merged_to?: string;\n  crms_id: number | null;\n  xero_id: string | null;\n  jurisdiction_claim?: JurisdictionType | null;\n  tax_exempt?: boolean;\n  description?: string;\n  emails: string[];\n  phones: string[];\n  billing_address: AddressType | null;\n  contacts: OrganizationContactType[];\n  query_by_contacts: string[];\n  query_by_roles: string[];\n  individual: boolean;\n  uid_thread: string;\n  version: number;\n  created_by: ActorRefType;\n  updated_by: ActorRefType;\n  created_at: FirestoreTimestampType;\n  updated_at: FirestoreTimestampType;\n}",
           "doc": "Full organization document schema (Firestore document shape)."
         },
         {
@@ -16526,7 +16526,7 @@
         {
           "kind": "interface",
           "name": "PriceFormula",
-          "declaration": "interface PriceFormula {\n  uid: string;\n  name: string;\n  description: string | null;\n  active: boolean;\n  uid_superseded_by: string | null;\n  version: number;\n  created_by: ActorRefType;\n  updated_by: ActorRefType;\n  created_at: FirestoreTimestampType;\n  updated_at: FirestoreTimestampType;\n}",
+          "declaration": "interface PriceFormula {\n  uid: string;\n  name: string;\n  name_key: string;\n  description: string | null;\n  active: boolean;\n  uid_superseded_by: string | null;\n  version: number;\n  created_by: ActorRefType;\n  updated_by: ActorRefType;\n  created_at: FirestoreTimestampType;\n  updated_at: FirestoreTimestampType;\n}",
           "doc": "A price formula document in Firestore."
         },
         {
@@ -18611,7 +18611,7 @@
         {
           "kind": "interface",
           "name": "Store",
-          "declaration": "interface Store {\n  uid: string;\n  name: string;\n  default: boolean;\n  default_location: UidNameRefType | null;\n  uid_destination: string;\n  jurisdiction: JurisdictionType;\n  crms_store_id: number;\n  version: number;\n  active: boolean;\n  created_at: FirestoreTimestampType;\n  updated_at: FirestoreTimestampType;\n}",
+          "declaration": "interface Store {\n  uid: string;\n  name: string;\n  name_key: string;\n  default: boolean;\n  default_location: UidNameRefType | null;\n  uid_destination: string;\n  jurisdiction: JurisdictionType;\n  crms_store_id: number;\n  version: number;\n  active: boolean;\n  created_at: FirestoreTimestampType;\n  updated_at: FirestoreTimestampType;\n}",
           "doc": "A store document in Firestore."
         },
         {
@@ -18653,7 +18653,7 @@
         {
           "kind": "interface",
           "name": "Supplier",
-          "declaration": "interface Supplier {\n  uid: string;\n  name: string;\n  active: boolean;\n  xero_id: string | null;\n  version: number;\n  created_by: ActorRefType;\n  updated_by: ActorRefType;\n  created_at: FirestoreTimestampType;\n  updated_at: FirestoreTimestampType;\n}",
+          "declaration": "interface Supplier {\n  uid: string;\n  name: string;\n  name_key: string;\n  active: boolean;\n  xero_id: string | null;\n  version: number;\n  created_by: ActorRefType;\n  updated_by: ActorRefType;\n  created_at: FirestoreTimestampType;\n  updated_at: FirestoreTimestampType;\n}",
           "doc": "A supplier document in Firestore."
         },
         {
@@ -18707,7 +18707,7 @@
         {
           "kind": "interface",
           "name": "Tag",
-          "declaration": "interface Tag {\n  uid: string;\n  name: string;\n  count?: number;\n  products?: UidNameRefType[];\n  query_by_products?: string[];\n  version: number;\n  created_by: ActorRefType;\n  updated_by: ActorRefType;\n  created_at: FirestoreTimestampType;\n  updated_at: FirestoreTimestampType;\n}",
+          "declaration": "interface Tag {\n  uid: string;\n  name: string;\n  name_key: string;\n  count?: number;\n  products?: UidNameRefType[];\n  query_by_products?: string[];\n  version: number;\n  created_by: ActorRefType;\n  updated_by: ActorRefType;\n  created_at: FirestoreTimestampType;\n  updated_at: FirestoreTimestampType;\n}",
           "doc": "A tag document in Firestore."
         },
         {
@@ -18743,13 +18743,13 @@
         {
           "kind": "interface",
           "name": "CreateTrackingCategoryInputType",
-          "declaration": "interface CreateTrackingCategoryInputType {\n  uid: string;\n  name: string;\n  crms_product_group_id: number;\n  crms_product_group_name: string;\n}",
+          "declaration": "interface CreateTrackingCategoryInputType {\n  uid: string;\n  name: string;\n}",
           "doc": "Input type for creating a tracking category."
         },
         {
           "kind": "interface",
           "name": "TrackingCategory",
-          "declaration": "interface TrackingCategory {\n  uid: string;\n  name: string;\n  count?: number;\n  crms_product_group_id?: number;\n  crms_service_group_id?: number;\n  crms_product_group_name: string;\n  products: Record<string, UidNameRefType>;\n  xero_tracking_option_id: string | null;\n  version: number;\n  created_by: ActorRefType;\n  updated_by: ActorRefType;\n  created_at: FirestoreTimestampType;\n  updated_at: FirestoreTimestampType;\n}",
+          "declaration": "interface TrackingCategory {\n  uid: string;\n  name: string;\n  name_key: string;\n  count?: number;\n  products: Record<string, UidNameRefType>;\n  xero_tracking_option_id: string | null;\n  version: number;\n  created_by: ActorRefType;\n  updated_by: ActorRefType;\n  created_at: FirestoreTimestampType;\n  updated_at: FirestoreTimestampType;\n}",
           "doc": "A tracking category document in Firestore."
         },
         {
@@ -19853,7 +19853,7 @@
         {
           "kind": "interface",
           "name": "TrackingCategoryDocument",
-          "declaration": "interface TrackingCategoryDocument {\n  id: string;\n  uid: string;\n  name: string;\n  crms_product_group_name: string;\n  count: number;\n  crms_product_group_id?: number;\n  crms_product_group_id_str?: string;\n  crms_service_group_id?: number;\n  crms_service_group_id_str?: string;\n  xero_tracking_option_id?: string;\n  products?: Array<typeLiteral>;\n  created_by?: TypesenseActorRef;\n  updated_by?: TypesenseActorRef;\n  updated_at: number;\n}",
+          "declaration": "interface TrackingCategoryDocument {\n  id: string;\n  uid: string;\n  name: string;\n  count: number;\n  xero_tracking_option_id?: string;\n  products?: Array<typeLiteral>;\n  created_by?: TypesenseActorRef;\n  updated_by?: TypesenseActorRef;\n  updated_at: number;\n}",
           "doc": "Typesense document type for tracking categories."
         },
         {
@@ -28380,20 +28380,6 @@
       ]
     },
     {
-      "entrypoint": "@cfs/core/utils/locations",
-      "moduleDoc": "Location helpers — pure, dependency-free canonicalization shared by every\nservice that enforces \"one active location name per store\".",
-      "symbols": [
-        {
-          "kind": "function",
-          "name": "normalizeLocationName",
-          "signature": "normalizeLocationName(name: string): string",
-          "doc": "Canonical uniqueness key for a location name, scoped within its store.\n\nLocation names are unique per active store, but operators type the same bin\nmany ways — \"Shelf A\", \"shelf-a\", \"SHELF / A\", \"Shelf_A\" all name the same\nshelf. This folds those to one comparable key so the uniqueness checks on the\nCRUD path (`createLocation` / `updateLocation`) and the inventory-transaction\npath (`stageLocationUpdates`) agree. Two paths normalizing differently is the\nexact bug this exists to prevent, so it MUST be the only normalizer any writer\nor uniqueness query uses.\n\nThe transform, in order:\n - NFKD-decompose and strip combining marks so diacritics fold (\"Café\" →\n   \"cafe\").\n - collapse every run of non-alphanumerics — space, hyphen, slash, underscore,\n   punctuation — to a single space (Unicode letters/numbers of any script are\n   kept), then trim.\n - lowercase.\n\nSeparators are interchangeable and insignificant, but a *missing* separator\nstays significant: \"Shelf A\" and \"Shelf-A\" collide; \"Shelfa\" does not. The\nstored value stays human-readable (\"shelf a\") so it reads cleanly in the\nFirestore console and in \"name already exists\" error messages.\n\nPersisted on `Location.name_key`.",
-          "paramTags": [],
-          "returnsTag": null
-        }
-      ]
-    },
-    {
       "entrypoint": "@cfs/core/utils/allocation",
       "moduleDoc": "",
       "symbols": [
@@ -32663,7 +32649,7 @@
           "kind": "function",
           "name": "computeOrganizationNode",
           "signature": "computeOrganizationNode(node: typeLiteral, parent: Pick<Organization, \"uid\" | \"path\"> | null): typeLiteral",
-          "doc": "**The ONE author of `path` and `query_by_path`.** No writer builds\neither by hand — the same rule `computeItemPaths` carries for `items[].path`,\nand for the same reason: a chain the client sends can skip, misname or\nover-claim an intermediate, so the server derives it from the RESOLVED parent\nor not at all.\n\nThrows rather than returning a partial result, because every caller is a write\npath and a silently-wrong `path` is a row identity that addresses the wrong\nsubtree.",
+          "doc": "**The ONE author of `path`, `query_by_path` and `name_key`.** No writer builds\nany of them by hand — the same rule `computeItemPaths` carries for `items[].path`,\nand for the same reason: a chain the client sends can skip, misname or\nover-claim an intermediate, so the server derives it from the RESOLVED parent\nor not at all.\n\nThrows rather than returning a partial result, because every caller is a write\npath and a silently-wrong `path` is a row identity that addresses the wrong\nsubtree.",
           "paramTags": [],
           "returnsTag": null
         },
@@ -34020,7 +34006,7 @@
           "kind": "function",
           "name": "validateTaxSetup",
           "signature": "validateTaxSetup(catalog: TaxCatalog): TaxSetupViolation[]",
-          "doc": "**The cross-document invariants of the tax catalog.** An empty array is the\nhealthy answer.\n\nOne function, three callers, which is the drift resistance the plan asks for:\nevery API writer of a code, rate or class runs it on the catalog AS IT WOULD\nBE after the write and refuses on any violation; `audit-tax-catalog.ts` runs\nit on the stored catalog; and the daily watch runs it too.\n\n| code | why it is a defect |\n|---|---|\n| `multiple_percent_rates` | an active class has two percent rates live for one jurisdiction at one instant. Xero takes one TaxType per line, and it is how a line would get double sales tax |\n| `rate_overlap` | two versions of one code bracket one instant — pricing cannot pick |\n| `rate_gap` | an interior hole between two versions of one code. A schedule lapsing at the END is a review, not this; see `UnreviewedTaxWarning` |\n| `effective_after_applied` | a rate's `effective_from` is after its `applied_from` — CFS priced at it before it existed in law. The ordinary late discovery is the reverse |\n| `xero_tax_type_lost` | a percent code's successor rate has no Xero `TaxType` where its predecessor had one, so the invoice push sends `TaxType: NONE` and Xero bills $0 tax while CFS bills the rate. Conditioned on the predecessor: a flat code never has one |\n| `rate_type_mismatch` | a rate's `type` copy disagrees with its code's, so the unit it renders is wrong |\n| `orphan_rate` / `unknown_code_in_class` | a reference to nothing |\n| `inactive_code_in_class` | an ACTIVE class draws from a code an operator retired |\n| `duplicate_type_default` | two active classes both preselect one product type |\n| `missing_type_default` | no active class is the default for a line type, so a line with no product class (a custom line, or a product whose class is null) stamps `uid_tax_class: null` — which the line schema refuses, so every order or invoice write carrying one would 400 |\n| `duplicate_*_name` | a label that no longer identifies one thing (whole collection, inactive included) |\n\n⚠️ **Jurisdictions are the TAX vocabulary, not the live registrations.** A\nclosed registration (paxton) still has codes and rates, and a class listing\ntwo percent codes there is still a contradiction for the frozen documents\nthat resolve it — so every code jurisdiction is checked, not only\n`COLLECTING_JURISDICTIONS`.",
+          "doc": "**The cross-document invariants of the tax catalog.** An empty array is the\nhealthy answer.\n\nOne function, three callers, which is the drift resistance the plan asks for:\nevery API writer of a code, rate or class runs it on the catalog AS IT WOULD\nBE after the write and refuses on any violation; `audit-tax-catalog.ts` runs\nit on the stored catalog; and the daily watch runs it too.\n\n| code | why it is a defect |\n|---|---|\n| `multiple_percent_rates` | an active class has two percent rates live for one jurisdiction at one instant. Xero takes one TaxType per line, and it is how a line would get double sales tax |\n| `rate_overlap` | two versions of one code bracket one instant — pricing cannot pick |\n| `rate_gap` | an interior hole between two versions of one code. A schedule lapsing at the END is a review, not this; see `UnreviewedTaxWarning` |\n| `effective_after_applied` | a rate's `effective_from` is after its `applied_from` — CFS priced at it before it existed in law. The ordinary late discovery is the reverse |\n| `xero_tax_type_lost` | a percent code's successor rate has no Xero `TaxType` where its predecessor had one, so the invoice push sends `TaxType: NONE` and Xero bills $0 tax while CFS bills the rate. Conditioned on the predecessor: a flat code never has one |\n| `rate_type_mismatch` | a rate's `type` copy disagrees with its code's, so the unit it renders is wrong |\n| `orphan_rate` / `unknown_code_in_class` | a reference to nothing |\n| `inactive_code_in_class` | an ACTIVE class draws from a code an operator retired |\n| `duplicate_type_default` | two active classes both preselect one product type |\n| `missing_type_default` | no active class is the default for a line type, so a line with no product class (a custom line, or a product whose class is null) stamps `uid_tax_class: null` — which the line schema refuses, so every order or invoice write carrying one would 400 |\n| `duplicate_*_name` | a label that no longer identifies one thing (compared by `foldName`; whole collection, inactive included) |\n\n⚠️ **Jurisdictions are the TAX vocabulary, not the live registrations.** A\nclosed registration (paxton) still has codes and rates, and a class listing\ntwo percent codes there is still a contradiction for the frozen documents\nthat resolve it — so every code jurisdiction is checked, not only\n`COLLECTING_JURISDICTIONS`.",
           "paramTags": [],
           "returnsTag": null
         }

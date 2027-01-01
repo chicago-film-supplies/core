@@ -57,7 +57,6 @@ import * as xeroSyncUtils from "../src/utils/xero-sync.ts";
 import * as fulfillmentUtils from "../src/utils/fulfillments.ts";
 import * as fulfillmentItemUtils from "../src/utils/fulfillment-items.ts";
 import * as fulfillmentBookingRowUtils from "../src/utils/fulfillment-booking-rows.ts";
-import * as locationUtils from "../src/utils/locations.ts";
 import * as moneyUtils from "../src/utils/money.ts";
 import * as movementUtils from "../src/utils/movements.ts";
 import * as orderEditDeltaUtils from "../src/utils/order-edit-delta.ts";
@@ -271,7 +270,6 @@ const UTIL_MODULES: Record<string, Record<string, unknown>> = {
   "item-rules": itemRulesUtils,
   "line-edit": lineEditUtils,
   invoices: invoiceUtils,
-  locations: locationUtils,
   money: moneyUtils,
   movements: movementUtils,
   "order-edit-delta": orderEditDeltaUtils,

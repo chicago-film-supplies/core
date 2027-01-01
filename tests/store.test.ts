@@ -18,6 +18,7 @@ const ts = { created_at: mockTimestamp, updated_at: mockTimestamp };
 const validStore = (overrides: Record<string, unknown> = {}) => ({
   uid: "teststore10000000000",
   name: "Main Warehouse",
+  name_key: "main warehouse",
   default: true,
   default_location: null,
   crms_store_id: 100,

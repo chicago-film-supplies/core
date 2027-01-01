@@ -27,7 +27,7 @@
  * Pure and db-free: the catalog is injected, `asOf` is injected.
  */
 
-import { DOC_LINE_ITEM_TYPES } from "../schemas/mod.ts";
+import { DOC_LINE_ITEM_TYPES, foldName } from "../schemas/mod.ts";
 import type { ProductTypeType, RateType, TaxClass, TaxCode, TaxJurisdictionType, TaxRate } from "../schemas/mod.ts";
 
 // ⚠️ No import from `./taxes.ts`: that module prices on THIS one (the reader
@@ -108,7 +108,7 @@ export interface TaxSetupViolation {
  * | `inactive_code_in_class` | an ACTIVE class draws from a code an operator retired |
  * | `duplicate_type_default` | two active classes both preselect one product type |
  * | `missing_type_default` | no active class is the default for a line type, so a line with no product class (a custom line, or a product whose class is null) stamps `uid_tax_class: null` — which the line schema refuses, so every order or invoice write carrying one would 400 |
- * | `duplicate_*_name` | a label that no longer identifies one thing (whole collection, inactive included) |
+ * | `duplicate_*_name` | a label that no longer identifies one thing (compared by `foldName`; whole collection, inactive included) |
  *
  * ⚠️ **Jurisdictions are the TAX vocabulary, not the live registrations.** A
  * closed registration (paxton) still has codes and rates, and a class listing
@@ -125,11 +125,18 @@ export function validateTaxSetup(catalog: TaxCatalog): TaxSetupViolation[] {
     ["tax code", catalog.codes, "duplicate_code_name"],
     ["tax class", catalog.classes, "duplicate_class_name"],
   ] as const) {
-    const byName = new Map<string, string[]>();
-    for (const doc of docs) byName.set(doc.name, [...(byName.get(doc.name) ?? []), doc.uid]);
-    for (const [name, uids] of byName) {
-      if (uids.length > 1) {
-        violations.push({ code, message: `${uids.length} ${label}s are named "${name}".`, uids });
+    const byKey = new Map<string, { uid: string; name: string }[]>();
+    for (const doc of docs) {
+      const key = foldName(doc.name);
+      byKey.set(key, [...(byKey.get(key) ?? []), doc]);
+    }
+    for (const same of byKey.values()) {
+      if (same.length > 1) {
+        violations.push({
+          code,
+          message: `${same.length} ${label}s are named "${same[0].name}".`,
+          uids: same.map((d) => d.uid),
+        });
       }
     }
   }

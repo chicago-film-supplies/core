@@ -104,7 +104,6 @@
     "./utils/item-rules": "./src/utils/item-rules.ts",
     "./utils/line-edit": "./src/utils/line-edit.ts",
     "./utils/journal": "./src/utils/journal.ts",
-    "./utils/locations": "./src/utils/locations.ts",
     "./utils/allocation": "./src/utils/allocation.ts",
     "./utils/access": "./src/utils/access.ts",
     "./utils/actors": "./src/utils/actors.ts",

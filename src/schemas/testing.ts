@@ -74,6 +74,7 @@
 
 import { z } from "zod";
 import { FIRESTORE_TIMESTAMP_META, type FirestoreTimestampValue } from "./common.ts";
+import { foldName } from "./_name-key.ts";
 
 // ── Zod 4 internals ──────────────────────────────────────────────────
 
@@ -642,6 +643,22 @@ function armFor(schema: z.ZodType, overrides: unknown): z.ZodType {
   return schema;
 }
 
+/**
+ * State the `name_key` that goes with the document's name, after overrides merge.
+ *
+ * The one derived value this builder knows. Every uniquely named record refuses a
+ * key that disagrees with its name, so without this each test naming its own tag
+ * or supplier would have to fold the name by hand. A key the caller states is left
+ * alone, which is how a test builds a stale one. An organization's name is its
+ * last `path` node.
+ */
+function deriveNameKey(doc: unknown, overrides: unknown): void {
+  if (!isPlainObject(doc) || !("name_key" in doc)) return;
+  if (isPlainObject(overrides) && "name_key" in overrides) return;
+  const leaf: unknown = Array.isArray(doc.path) ? doc.path.at(-1) : doc;
+  if (isPlainObject(leaf) && typeof leaf.name === "string") doc.name_key = foldName(leaf.name);
+}
+
 function construct<S extends z.ZodType>(
   schema: S,
   overrides: unknown,
@@ -655,6 +672,7 @@ function construct<S extends z.ZodType>(
   }
 
   const merged = deepMerge(built, isPlainObject(overrides) ? overrides : {});
+  deriveNameKey(merged, overrides);
   const result = schema.safeParse(merged);
   if (result.success) return result.data;
 
