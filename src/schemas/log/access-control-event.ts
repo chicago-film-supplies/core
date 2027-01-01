@@ -98,8 +98,10 @@ export interface AccessControlEventLogRecord {
   transaction?: string;
   /** `access_changed`, `role_missing`: the person whose access it is — the SUBJECT, not the actor. */
   uid_user?: string;
-  /** `access_changed`: that person's contact. */
+  /** `access_changed`: that person's contact. `preview_role_started`: the contact previewed. */
   uid_contact?: string;
+  /** `preview_role_started`: the organizations the role is previewed at. */
+  uid_organizations?: string[];
   /** `access_changed`: grants opened, each `"<role>@<uid_organization>"`. */
   added?: string[];
   /** `access_changed`: grants closed, each `"<role>@<uid_organization>"`. */
@@ -134,6 +136,7 @@ export const AccessControlEventLogRecordSchema: z.ZodType<AccessControlEventLogR
   transaction: z.string().optional(),
   uid_user: z.string().optional().meta({ pii: "none" }),
   uid_contact: z.string().optional().meta({ pii: "none" }),
+  uid_organizations: z.array(z.string()).max(50).optional().meta({ pii: "none" }),
   // Strings, not `{ role, uid_organization }` objects: no archetype arm holds an
   // array of objects, and `@` is already the access separator (`accessible_to`).
   added: z.array(z.string()).max(50).optional().meta({ pii: "none" }),

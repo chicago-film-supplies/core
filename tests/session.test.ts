@@ -1,5 +1,5 @@
 import { assertEquals } from "@std/assert";
-import { SessionSchema } from "../src/schemas/session.ts";
+import { MAX_PREVIEW_ORGANIZATIONS, SessionSchema } from "../src/schemas/session.ts";
 import { mockTimestamp } from "./helpers/timestamp.ts";
 
 Deno.test("SessionSchema validates a complete session document", () => {
@@ -97,4 +97,23 @@ Deno.test("SessionSchema: `method` may be missing, and only a known way to sign 
   for (const method of ["sms", "", null]) {
     assertEquals(SessionSchema.safeParse({ ...stored, method }).success, false, String(method));
   }
+});
+
+Deno.test("SessionSchema: a preview may name organizations and a contact, by document id and up to the cap", () => {
+  const stored = {
+    uid: "a".repeat(64),
+    user_id: "testuser100000000000",
+    anonymous: false,
+    expiresAt: mockTimestamp,
+    created_at: 1700000000000,
+    user_agent: "Mozilla/5.0",
+    preview_role: "customer",
+  };
+  const ids = (n: number) => Array.from({ length: n }, (_, i) => `org${String(i).padStart(17, "0")}`);
+  const named = { ...stored, uid_preview_organizations: ids(MAX_PREVIEW_ORGANIZATIONS), uid_preview_contact: ids(1)[0] };
+  assertEquals(SessionSchema.parse(named), named);
+  for (const uid_preview_organizations of [[], ids(MAX_PREVIEW_ORGANIZATIONS + 1), ["projectA"]]) {
+    assertEquals(SessionSchema.safeParse({ ...stored, uid_preview_organizations }).success, false);
+  }
+  assertEquals(SessionSchema.safeParse({ ...stored, uid_preview_contact: null }).success, false);
 });

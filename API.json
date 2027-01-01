@@ -4712,6 +4712,12 @@
         },
         {
           "kind": "variable",
+          "name": "MAX_PREVIEW_ORGANIZATIONS",
+          "declaration": "const MAX_PREVIEW_ORGANIZATIONS: 20;",
+          "doc": "The most organizations one preview may name. They are carried in the Firebase\ntoken, whose claims may total 1,000 bytes: 20 take 460, and the longest role\nname, the person and the contact another 250."
+        },
+        {
+          "kind": "variable",
           "name": "MAX_UNITS_PER_CREATE",
           "declaration": "const MAX_UNITS_PER_CREATE: 400;",
           "doc": "The most units one create may mint, in either mode."
@@ -7731,7 +7737,7 @@
         {
           "kind": "interface",
           "name": "Session",
-          "declaration": "interface Session {\n  uid: string;\n  user_id: string;\n  anonymous: boolean;\n  expiresAt: FirestoreTimestampType;\n  created_at: number;\n  user_agent: string;\n  method?: SessionMethod;\n  preview_role?: string;\n}",
+          "declaration": "interface Session {\n  uid: string;\n  user_id: string;\n  anonymous: boolean;\n  expiresAt: FirestoreTimestampType;\n  created_at: number;\n  user_agent: string;\n  method?: SessionMethod;\n  preview_role?: string;\n  uid_preview_organizations?: string[];\n  uid_preview_contact?: string;\n}",
           "doc": "Full session document schema (Firestore document shape).\nNote: expiresAt kept in camelCase for Firestore TTL policy."
         },
         {
@@ -18324,6 +18330,12 @@
       "symbols": [
         {
           "kind": "variable",
+          "name": "MAX_PREVIEW_ORGANIZATIONS",
+          "declaration": "const MAX_PREVIEW_ORGANIZATIONS: 20;",
+          "doc": "The most organizations one preview may name. They are carried in the Firebase\ntoken, whose claims may total 1,000 bytes: 20 take 460, and the longest role\nname, the person and the contact another 250."
+        },
+        {
+          "kind": "variable",
           "name": "SESSION_METHODS",
           "declaration": "const SESSION_METHODS: \"password\" | \"passkey\" | \"totp\" | \"recovery_code\"[];",
           "doc": "Every {@link SessionMethod}."
@@ -18331,7 +18343,7 @@
         {
           "kind": "interface",
           "name": "Session",
-          "declaration": "interface Session {\n  uid: string;\n  user_id: string;\n  anonymous: boolean;\n  expiresAt: FirestoreTimestampType;\n  created_at: number;\n  user_agent: string;\n  method?: SessionMethod;\n  preview_role?: string;\n}",
+          "declaration": "interface Session {\n  uid: string;\n  user_id: string;\n  anonymous: boolean;\n  expiresAt: FirestoreTimestampType;\n  created_at: number;\n  user_agent: string;\n  method?: SessionMethod;\n  preview_role?: string;\n  uid_preview_organizations?: string[];\n  uid_preview_contact?: string;\n}",
           "doc": "Full session document schema (Firestore document shape).\nNote: expiresAt kept in camelCase for Firestore TTL policy."
         },
         {
@@ -20478,7 +20490,7 @@
         {
           "kind": "interface",
           "name": "AccessControlEventLogRecord",
-          "declaration": "interface AccessControlEventLogRecord {\n  level: LogLevelType;\n  msg: AccessControlEventMsg;\n  ts: string;\n  role_name?: string;\n  permission?: string;\n  reason?: string;\n  server_caller_unreachable?: boolean;\n  actor_kind?: string;\n  caller?: string;\n  collection?: string;\n  access?: \"read\" | \"write\" | \"delete\" | \"start\";\n  role_name_old?: string;\n  role_name_new?: string;\n  unknown_permission?: string;\n  transaction?: string;\n  uid_user?: string;\n  uid_contact?: string;\n  added?: string[];\n  removed?: string[];\n  proof?: string;\n  request_id?: string;\n  method?: string;\n  path?: string;\n  route?: string;\n  user_id?: string;\n  trace_id?: string;\n  span_id?: string;\n}",
+          "declaration": "interface AccessControlEventLogRecord {\n  level: LogLevelType;\n  msg: AccessControlEventMsg;\n  ts: string;\n  role_name?: string;\n  permission?: string;\n  reason?: string;\n  server_caller_unreachable?: boolean;\n  actor_kind?: string;\n  caller?: string;\n  collection?: string;\n  access?: \"read\" | \"write\" | \"delete\" | \"start\";\n  role_name_old?: string;\n  role_name_new?: string;\n  unknown_permission?: string;\n  transaction?: string;\n  uid_user?: string;\n  uid_contact?: string;\n  uid_organizations?: string[];\n  added?: string[];\n  removed?: string[];\n  proof?: string;\n  request_id?: string;\n  method?: string;\n  path?: string;\n  route?: string;\n  user_id?: string;\n  trace_id?: string;\n  span_id?: string;\n}",
           "doc": "Structured log entry for any RBAC / role / preview-role event."
         },
         {
@@ -28539,7 +28551,7 @@
           "kind": "interface",
           "name": "ReaderScope",
           "declaration": "interface ReaderScope {\n  global: readonly Permission[];\n  nodes: Partial<Record<OrganizationPermission, readonly string[]>>;\n  contact: string | null;\n}",
-          "doc": "The CALLER side: what one reader holds."
+          "doc": "The CALLER side: what one reader holds. During a View as Role it is what the\npreview names (its role, organizations and contact), never the person's own."
         },
         {
           "kind": "interface",

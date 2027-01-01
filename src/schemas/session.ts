@@ -9,7 +9,7 @@
  */
 import { z } from "zod";
 import { FirestoreTimestamp, type FirestoreTimestampType } from "./common.ts";
-import { RoleId } from "./_uid.ts";
+import { FirestoreId, RoleId } from "./_uid.ts";
 
 /** Every {@link SessionMethod}. */
 export const SESSION_METHODS = ["password", "passkey", "totp", "recovery_code"] as const;
@@ -23,6 +23,13 @@ export type SessionMethod = typeof SESSION_METHODS[number];
 
 /** Zod enum for {@link SessionMethod}. */
 export const SessionMethodEnum: z.ZodType<SessionMethod> = z.enum(SESSION_METHODS);
+
+/**
+ * The most organizations one preview may name. They are carried in the Firebase
+ * token, whose claims may total 1,000 bytes: 20 take 460, and the longest role
+ * name, the person and the contact another 250.
+ */
+export const MAX_PREVIEW_ORGANIZATIONS = 20;
 
 /**
  * Full session document schema (Firestore document shape).
@@ -49,6 +56,17 @@ export interface Session {
    * happens in POST /auth/preview-role and is re-validated by /auth/me.
    */
   preview_role?: string;
+  /**
+   * The organizations the previewed role is held at, for its `@organization`
+   * permissions. Missing is none. Means nothing without `preview_role`.
+   */
+  uid_preview_organizations?: string[];
+  /**
+   * The contact the caller is previewing as: they read what it placed and what
+   * names it, whatever the role. Missing is nobody, never the caller's own.
+   * Means nothing without `preview_role`.
+   */
+  uid_preview_contact?: string;
 }
 
 /** Zod schema for Session. */
@@ -65,4 +83,6 @@ export const SessionSchema: z.ZodType<Session> = z.strictObject({
   // against a role id to resolve preview permissions. It carried its own
   // regex until core#59.
   preview_role: RoleId.optional(),
+  uid_preview_organizations: z.array(FirestoreId).min(1).max(MAX_PREVIEW_ORGANIZATIONS).optional().meta({ pii: "none" }),
+  uid_preview_contact: FirestoreId.optional().meta({ pii: "none" }),
 }).meta({ title: "Session", collection: "sessions" });

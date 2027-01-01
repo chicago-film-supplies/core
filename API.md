@@ -9746,6 +9746,16 @@ Passkeys one person may have.
 const MAX_PASSKEYS: 10;
 ```
 
+### `MAX_PREVIEW_ORGANIZATIONS`
+
+The most organizations one preview may name. They are carried in the Firebase
+token, whose claims may total 1,000 bytes: 20 take 460, and the longest role
+name, the person and the contact another 250.
+
+```ts
+const MAX_PREVIEW_ORGANIZATIONS: 20;
+```
+
 ### `MAX_UNITS_PER_CREATE`
 
 The most units one create may mint, in either mode.
@@ -16451,6 +16461,8 @@ interface Session {
   user_agent: string;
   method?: SessionMethod;
   preview_role?: string;
+  uid_preview_organizations?: string[];
+  uid_preview_contact?: string;
 }
 ```
 
@@ -37172,6 +37184,16 @@ Whether a credit-note row is a line (every row but the four dividers).
 
 ## `@cfs/core/schemas/session`
 
+### `MAX_PREVIEW_ORGANIZATIONS`
+
+The most organizations one preview may name. They are carried in the Firebase
+token, whose claims may total 1,000 bytes: 20 take 460, and the longest role
+name, the person and the contact another 250.
+
+```ts
+const MAX_PREVIEW_ORGANIZATIONS: 20;
+```
+
 ### `SESSION_METHODS`
 
 Every {@link SessionMethod}.
@@ -37195,6 +37217,8 @@ interface Session {
   user_agent: string;
   method?: SessionMethod;
   preview_role?: string;
+  uid_preview_organizations?: string[];
+  uid_preview_contact?: string;
 }
 ```
 
@@ -42281,6 +42305,7 @@ interface AccessControlEventLogRecord {
   transaction?: string;
   uid_user?: string;
   uid_contact?: string;
+  uid_organizations?: string[];
   added?: string[];
   removed?: string[];
   proof?: string;
@@ -56975,7 +57000,8 @@ const ROW_ACCESS: Readonly<Record<RowAccessKey, RowAccessContract>>;
 
 ### `ReaderScope`
 
-The CALLER side: what one reader holds.
+The CALLER side: what one reader holds. During a View as Role it is what the
+preview names (its role, organizations and contact), never the person's own.
 
 ```ts
 interface ReaderScope {

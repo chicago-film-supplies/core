@@ -307,6 +307,7 @@ export type {
 } from "./zod-walk.ts";
 
 export {
+  MAX_PREVIEW_ORGANIZATIONS,
   SESSION_METHODS,
   SessionMethodEnum,
   SessionSchema,

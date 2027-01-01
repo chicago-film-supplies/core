@@ -76,7 +76,10 @@ export interface AccessibleTo {
   contacts: readonly string[];
 }
 
-/** The CALLER side: what one reader holds. */
+/**
+ * The CALLER side: what one reader holds. During a View as Role it is what the
+ * preview names (its role, organizations and contact), never the person's own.
+ */
 export interface ReaderScope {
   /** Bare permissions the reader holds (from `users.roles`). */
   global: readonly Permission[];
