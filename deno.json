@@ -164,7 +164,7 @@
     "check:declarations": "deno run --allow-read --allow-run --allow-write --deny-write=. scripts/check-declarations.ts",
     "check:generated": "deno run --allow-read scripts/generate-schema-template-fields.ts --stdout | diff -u src/schemas/template-schema-fields.generated.ts - && deno run --allow-run --allow-read scripts/generate-template-helpers.ts --stdout | diff -u src/schemas/template-helpers.generated.ts - && deno run --allow-read scripts/generate-custody-doc.ts --stdout | diff -u src/schemas/custody.generated.md -",
     "generate-lucide-icons": "deno run --allow-net=registry.npmjs.org --allow-read --allow-write scripts/generate-lucide-icons.ts",
-    "audit:citations:inbound": "deno run --allow-read scripts/audit-inbound-citations.ts"
+    "audit:citations:inbound": "deno run --allow-read --allow-run=git scripts/audit-inbound-citations.ts"
   },
   "imports": {
     "zod": "npm:zod@^4.5.4",

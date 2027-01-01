@@ -1,5 +1,66 @@
 #!/bin/sh
+# The full checks, on the sha being pushed.
+#
+# This runs twice. Started by git, it reads the refs, builds a throwaway worktree of the
+# pushed sha and runs the COMMITTED copy of itself there; that copy does the checks. The
+# checkout is shared, so reading it would judge a peer's unfinished files too (core#181).
 set -e
+
+if [ -n "${CFS_GATE_PUSH_ACTIVE:-}" ]; then
+  # ── In the gate worktree: the committed hook ───────────────────────────────
+  # ⚠️ The two citation audits still read the SIBLING repos' checkouts as they are on
+  # disk: nothing says which of their commits to use.
+  . .githooks/lib/gate-subject.sh
+  gate_report_drift "${CFS_GATE_HOOK_DIR:-}"
+
+  echo "pre-push: the hook's own test"
+  deno task test:pre-push
+
+  echo "pre-push: test"
+  deno task test
+
+  # ⚠️ pre-PUSH, not pre-commit. core#54 is removing the full suite from
+  # pre-commit; a new check there would inherit the double-run it deletes.
+  echo "pre-push: citations"
+  deno task audit:citations
+
+  # 🔴 The SAME audit at CI'S scope — core alone, siblings absent (core#106). The run
+  # above sees the whole workspace, so a bare `scripts/...` citation naming an
+  # api-cloudrun file resolves here and is BROKEN in CI. `publish.yaml` gates `release`
+  # on `needs: ci`, so that divergence SKIPS THE JSR PUBLISH while presenting as a
+  # failed docs commit. Five betas lost across two incidents (2026-09-10, 2026-09-17)
+  # before anything ran this.
+  echo "pre-push: citations (CI scope)"
+  deno task audit:citations:ci
+
+  # 🔴 The OTHER direction. The audit above checks the citations THIS repo owns,
+  # pointing outward; nothing checked citations pointing IN. So a rename here leaves
+  # this gate green while sibling repos that cite the old path go red — and the repo
+  # whose gate breaks is never the repo whose commit broke it.
+  #
+  # Measured 2026-09-05: manager relocating `src/**/__tests__/` to `tests/` left 2
+  # broken citations in THIS repo and 11 in api-cloudrun, both gates red, found
+  # hours apart by two sessions arriving at a blocked commit.
+  #
+  # ⚠️ Exits 0 with a SKIPPED notice when fewer than two siblings are checked out —
+  # a lone checkout is legitimate and must not fail, but it never reports "0 broken"
+  # either. CI can never run this: it checks out one repo.
+  echo "pre-push: inbound citations"
+  deno task audit:citations:inbound
+
+  echo "pre-push: publish dry-run"
+  # No `--allow-dirty`, as in CI. The tree is a clean checkout, so if anything is dirty
+  # one of the tasks above changed it. An incomplete deno.lock is the usual cause.
+  deno publish --dry-run || {
+    git status --short
+    echo "✗ If deno.lock is listed above, run \`deno install\` and commit it."
+    exit 1
+  }
+  exit 0
+fi
+
+# Unguarded on purpose: a missing library refuses the push, never tests the checkout.
+. "$(dirname "$0")/lib/gate-subject.sh"
 
 # ── Is there anything to test? ──────────────────────────────────────────────
 #
@@ -14,11 +75,22 @@ set -e
 # is "this clone lacks the remote's commit", never "not a fast-forward".
 _saw_ref=""
 _push_sha=""
+_refs=""
 while read -r _lref _lsha _rref _rsha; do
   [ -n "$_lref" ] || continue
   _saw_ref=1
+  _refs="$_refs$_lref $_lsha $_rref $_rsha
+"
   case "$_lsha" in *[!0]*) ;; *) continue ;; esac # all zeros: a branch deletion
-  _push_sha="$_lsha"
+  # One push, one subject. A second commit would go out untested. Peeled, so a tag on
+  # the same commit is fine.
+  _commit="$(git rev-parse -q --verify "$_lsha^{commit}")"
+  if [ -n "$_push_sha" ] && [ "$_commit" != "$_push_sha" ]; then
+    echo "✗ This push sends more than one commit, and only one would be tested."
+    echo "  Nothing was run or pushed. Push each branch separately."
+    exit 1
+  fi
+  _push_sha="$_commit"
   case "$_rsha" in
   *[!0]*)
     if ! git cat-file -e "${_rsha}^{commit}" 2>/dev/null; then
@@ -44,40 +116,38 @@ if [ -z "$_push_sha" ]; then
   exit 0
 fi
 
-echo "pre-push: the hook's own test"
-deno task test:pre-push
+# ── Test that sha ───────────────────────────────────────────────────────────
+GATE_WT=""
+trap 'gate_subject_cleanup "$GATE_WT"' EXIT
+trap 'exit 1' INT TERM
+GATE_WT="$(gate_subject_dir "$_push_sha")" || {
+  echo "✗ Could not create the gate worktree. Push aborted."
+  exit 1
+}
 
-echo "pre-push: test"
-deno task test
+CFS_GATE_PUSH_ACTIVE=1
+CFS_GATE_HOOK_DIR="$(cd "$(dirname "$0")" && pwd)"
+export CFS_GATE_PUSH_ACTIVE CFS_GATE_HOOK_DIR
+echo "pre-push: testing $(git rev-parse --short "$_push_sha") in a clean worktree"
+# The refs go in again on stdin for a branch whose own hook predates this one: it reads
+# them, and refuses without them.
+_gate_st=0
+printf '%s' "$_refs" | (cd "$GATE_WT" && exec $GATE_ENV_CLEAN sh .githooks/pre-push "$@") || _gate_st=$?
+[ "$_gate_st" -eq 0 ] || { echo "Push aborted."; exit "$_gate_st"; }
 
-# ⚠️ pre-PUSH, not pre-commit. core#54 is removing the full suite from
-# pre-commit; a new check there would inherit the double-run it deletes.
-echo "pre-push: citations"
-deno task audit:citations
-
-# 🔴 The SAME audit at CI'S scope — core alone, siblings absent (core#106). The run
-# above sees the whole workspace, so a bare `scripts/...` citation naming an
-# api-cloudrun file resolves here and is BROKEN in CI. `publish.yaml` gates `release`
-# on `needs: ci`, so that divergence SKIPS THE JSR PUBLISH while presenting as a
-# failed docs commit. Five betas lost across two incidents (2026-09-10, 2026-09-17)
-# before anything ran this.
-echo "pre-push: citations (CI scope)"
-deno task audit:citations:ci
-
-# 🔴 The OTHER direction. The audit above checks the citations THIS repo owns,
-# pointing outward; nothing checked citations pointing IN. So a rename here leaves
-# this gate green while sibling repos that cite the old path go red — and the repo
-# whose gate breaks is never the repo whose commit broke it.
-#
-# Measured 2026-09-05: manager relocating `src/**/__tests__/` to `tests/` left 2
-# broken citations in THIS repo and 11 in api-cloudrun, both gates red, found
-# hours apart by two sessions arriving at a blocked commit.
-#
-# ⚠️ Exits 0 with a SKIPPED notice when fewer than two siblings are checked out —
-# a lone checkout is legitimate and must not fail, but it never reports "0 broken"
-# either. CI can never run this: it checks out one repo.
-echo "pre-push: inbound citations"
-deno task audit:citations:inbound
-
-echo "pre-push: publish dry-run"
-deno publish --dry-run --allow-dirty
+# 🔴 Git reads the branch AGAIN when it packs, after this hook returns, so a commit made
+# on it meanwhile would go out untested. Pushing `<sha>:refs/heads/beta` cannot move.
+_moved=""
+while read -r _lref _lsha _rref _rsha; do
+  case "$_lsha" in *[!0]*) ;; *) continue ;; esac
+  _now="$(git rev-parse -q --verify "$_lref")" || _now=""
+  [ "$_now" = "$_lsha" ] || _moved="$_moved $_lref"
+done <<EOF
+$_refs
+EOF
+if [ -n "$_moved" ]; then
+  echo "✗ Moved while the checks ran:$_moved. Git would send commits they never saw."
+  echo "  Nothing was pushed. Push again, or push the exact commit that was tested:"
+  echo "      git push origin $_push_sha:refs/heads/<branch>"
+  exit 1
+fi

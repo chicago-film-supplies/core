@@ -427,15 +427,17 @@ Deno.test("the audit task is wired --strict, so AMBIGUOUS fails and not just BRO
   // commented hooks and workflows neither counts as a call site nor as a
   // direct-script violation.
   const gateFiles: { path: string; code: string }[] = [];
-  for (const dir of [".githooks", ".github/workflows"]) {
+  const walk = async (dir: string): Promise<void> => {
     for await (const entry of Deno.readDir(new URL(`../${dir}`, import.meta.url))) {
-      if (!entry.isFile) continue;
       const path = `${dir}/${entry.name}`;
+      if (entry.isDirectory) await walk(path);
+      if (!entry.isFile) continue;
       const code = (await Deno.readTextFile(new URL(`../${path}`, import.meta.url)))
         .replace(/^\s*#.*$/gm, "");
       if (/audit[:-](?:citations|plan-citations)/.test(code)) gateFiles.push({ path, code });
     }
-  }
+  };
+  for (const dir of [".githooks", ".github/workflows"]) await walk(dir);
 
   // Vacuity: this asks only whether the walk reached anything, and is
   // deliberately NOT an expected count — a count is the hand-maintained list

@@ -90,15 +90,22 @@ The single shared CFS package, published to JSR as `@cfs/core`. Two namespaces w
   files. **Non-destructive by construction**: each generator takes `--stdout` and the task pipes that
   render into `diff -u` against the committed copy, so proving the file is current never writes it.
   Runs in `.githooks/pre-commit` and `.github/workflows/checks.yaml`.
-- `deno task test:pre-push` — runs real `git push`es through `.githooks/pre-push` against a throwaway
-  remote, with `deno` stubbed. The hook refuses at once, before the suite, a push git would refuse or
-  that has nothing to send. A forced push of a branch this clone has fetched still runs. Shell, not a
-  `deno test`, because the suite is `--allow-read` only. Runs in `.githooks/pre-push`.
+- **Both hooks judge the COMMIT, not this checkout** (core#181). `.githooks/pre-commit` and
+  `.githooks/pre-push` build a throwaway worktree of the commit being made, or of the sha being
+  pushed, and run the committed copy of themselves there (`.githooks/lib/gate-subject.sh`, in
+  `$TMPDIR/cfs-gate-core-<0-3>`; that number is a reused slot, and the owner's pid is in
+  `<dir>.lock/pid`). So a peer's unfinished file cannot fail you, and an uncommitted fix cannot
+  hide a broken commit. A push is refused if it sends two different commits, or if the branch moves
+  during the checks. ⚠️ Two things still read a checkout: `.githooks/commit-msg` runs its script from
+  yours, and the two citation audits read the SIBLING repos as they are on disk.
+- `deno task test:pre-push` — runs real `git commit`s and `git push`es through both hooks in a
+  throwaway repo, with `deno` stubbed. Shell, not a `deno test`, because the suite is `--allow-read`
+  only. Runs in `.githooks/pre-push`. Pass a directory to `scripts/test-pre-push.sh` to run the
+  cases against another copy of the hooks.
 - `deno task docs:check` — the same non-destructive shape for `API.md` / `API.json` (core#98): it
   renders both and compares, with no `--allow-write`. Runs in `.github/workflows/checks.yaml` as the
   backstop for a `--no-verify` commit. ⚠️ **`.githooks/pre-commit` regenerates them from the
-  COMMIT'S OWN TREE** — `git write-tree` (which reads the pathspec commit's temporary index), then
-  `git archive` into a temp dir — never the working tree. The working-tree form swept a peer's
+  COMMIT'S OWN TREE**, in the worktree described above, never the working tree. The working-tree form swept a peer's
   uncommitted `src/` signature into an unrelated commit, and in the silent direction a commit from a
   clean index reverted API.md under a peer's still-uncommitted change. Both files are copied back
   and staged only when they differ from the index.
@@ -121,7 +128,8 @@ The single shared CFS package, published to JSR as `@cfs/core`. Two namespaces w
   entries, so a bare citation naming an api-cloudrun file is BROKEN rather than merely
   ambiguous. 65 of those existed when it landed and a full-workspace run could see only 22.
   ⭐ **`deno task audit:citations:ci` RUNS that scope, and it is in `.githooks/pre-push`**
-  (core#106) — `git archive HEAD` into a lone directory that must be named `core`, then
+  (core#106) — `git archive HEAD` (in the hook, the pushed sha) into a lone directory that must be
+  named `core`, then
   the ordinary audit inside it. Before it existed the divergence was found only by a
   failed CI job, and since `publish.yaml` gates `release` on `needs: ci`, that presents
   as *"a docs commit failed CI"* while the cost is *"core did not ship"* — **five betas
@@ -146,6 +154,12 @@ The single shared CFS package, published to JSR as `@cfs/core`. Two namespaces w
   ⚠️ The `lint` line above records the inverse lesson — a gate-claim naming a
   check nothing runs. A check that runs and is named nowhere is the same failure pointed the
   other way, which is why this entry exists.
+
+- `deno task audit:citations:inbound` — the other direction: paths SIBLING repos cite in this one. It
+  finds the siblings from the main checkout and looks for core's files in the directory it runs in
+  (core#162). A missing path fails only if this branch deleted it; one that is missing because the
+  branch is behind, or because the file is generated, is listed and passes. Runs in
+  `.githooks/pre-push`.
 
 > The **`cfs-citations` skill** (`cfs-skills` plugin) is the authority on the citation paradigm —
 > org-shared, so it is reachable from every machine and every cloud agent, unlike this file. It holds
