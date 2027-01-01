@@ -1128,12 +1128,9 @@ export function docRefKeys(sources: readonly { collection: string; uid: string }
 
 /** Refuse a `query_by_sources` that is not {@link docRefKeys} of the document's own `sources`. */
 export function checkSourceKeys(
-  doc: { sources: readonly { collection: string; uid: string }[]; query_by_sources?: readonly string[] },
+  doc: { sources: readonly { collection: string; uid: string }[]; query_by_sources: readonly string[] },
   ctx: z.RefinementCtx,
 ): void {
-  // Absent is legal only on a thread, comment or card, until the backfill has
-  // run (api-cloudrun#853). Every other carrier's schema requires the field.
-  if (doc.query_by_sources === undefined) return;
   if (docRefKeys(doc.sources).join(" ") !== doc.query_by_sources.join(" ")) {
     ctx.addIssue({ code: "custom", path: ["query_by_sources"], message: "query_by_sources must be <collection>:<uid> of each source, in order" });
   }

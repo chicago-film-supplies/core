@@ -75,6 +75,7 @@
 import { z } from "zod";
 import { FIRESTORE_TIMESTAMP_META, type FirestoreTimestampValue } from "./common.ts";
 import { foldName } from "./_name-key.ts";
+import { docRefKeys } from "./common.ts";
 
 // ── Zod 4 internals ──────────────────────────────────────────────────
 
@@ -644,12 +645,21 @@ function armFor(schema: z.ZodType, overrides: unknown): z.ZodType {
 }
 
 /**
- * State the `name_key` that goes with the document's name, after overrides merge.
- *
- * The one derived value this builder knows. Every uniquely named record refuses a
+ * State the two values a document derives from itself, after overrides merge:
+ * the `name_key` of its name, and the `query_by_sources` of its `sources`. One
+ * the caller states is left alone, which is how a test builds a stale one.
+ */
+function deriveMirrors(doc: unknown, overrides: unknown): void {
+  deriveNameKey(doc, overrides);
+  if (!isPlainObject(doc) || !("query_by_sources" in doc) || !Array.isArray(doc.sources)) return;
+  if (isPlainObject(overrides) && "query_by_sources" in overrides) return;
+  doc.query_by_sources = docRefKeys(doc.sources);
+}
+
+/**
+ * Every uniquely named record refuses a
  * key that disagrees with its name, so without this each test naming its own tag
- * or supplier would have to fold the name by hand. A key the caller states is left
- * alone, which is how a test builds a stale one. An organization's name is its
+ * or supplier would have to fold the name by hand. An organization's name is its
  * last `path` node.
  */
 function deriveNameKey(doc: unknown, overrides: unknown): void {
@@ -672,7 +682,7 @@ function construct<S extends z.ZodType>(
   }
 
   const merged = deepMerge(built, isPlainObject(overrides) ? overrides : {});
-  deriveNameKey(merged, overrides);
+  deriveMirrors(merged, overrides);
   const result = schema.safeParse(merged);
   if (result.success) return result.data;
 

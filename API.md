@@ -2130,7 +2130,7 @@ interface Card {
   destination: DocDestinationEndpointType | null;
   organization: CardOrganizationType | null;
   sources: DocRefType[];
-  query_by_sources?: string[];
+  query_by_sources: string[];
   fulfillments?: CardFulfillmentsSourceType;
   purchases?: CardPurchasesSourceType;
   uid_assignees: string[];
@@ -3015,7 +3015,7 @@ interface Comment {
   uid: string;
   uid_thread: string;
   sources: DocRefType[];
-  query_by_sources?: string[];
+  query_by_sources: string[];
   body: CommentBodyJson;
   body_text: string;
   reactions: Record<string, Record<string, ActorRefType>>;
@@ -18723,7 +18723,7 @@ Thread Firestore document shape.
 interface Thread {
   uid: string;
   sources: DocRefType[];
-  query_by_sources?: string[];
+  query_by_sources: string[];
   title: string | null;
   last_message_at: FirestoreTimestampType | null;
   last_message_preview: string;
@@ -28399,7 +28399,7 @@ interface Card {
   destination: DocDestinationEndpointType | null;
   organization: CardOrganizationType | null;
   sources: DocRefType[];
-  query_by_sources?: string[];
+  query_by_sources: string[];
   fulfillments?: CardFulfillmentsSourceType;
   purchases?: CardPurchasesSourceType;
   uid_assignees: string[];
@@ -45272,7 +45272,7 @@ Thread Firestore document shape.
 interface Thread {
   uid: string;
   sources: DocRefType[];
-  query_by_sources?: string[];
+  query_by_sources: string[];
   title: string | null;
   last_message_at: FirestoreTimestampType | null;
   last_message_preview: string;
@@ -45323,7 +45323,7 @@ interface Comment {
   uid: string;
   uid_thread: string;
   sources: DocRefType[];
-  query_by_sources?: string[];
+  query_by_sources: string[];
   body: CommentBodyJson;
   body_text: string;
   reactions: Record<string, Record<string, ActorRefType>>;

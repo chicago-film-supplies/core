@@ -6,6 +6,7 @@ import {
   CommentReactionInput,
 } from "../src/schemas/comment.ts";
 import { mockTimestamp } from "./helpers/timestamp.ts";
+import { keyed } from "./helpers/source-keys.ts";
 
 const tiptapBody = {
   type: "doc",
@@ -15,7 +16,7 @@ const tiptapBody = {
 const validComment = {
   uid: "comment1000000000000",
   uid_thread: "thread10000000000000",
-  sources: [{ collection: "orders", uid: "order100000000000000" }],
+  ...keyed([{ collection: "orders", uid: "order100000000000000" }]),
   body: tiptapBody,
   body_text: "Hello",
   reactions: {},
@@ -58,7 +59,7 @@ Deno.test("CommentSchema accepts an EventCardId composite uid_thread (comment on
 });
 
 Deno.test("CommentSchema rejects empty sources array", () => {
-  const doc = { ...validComment, sources: [] };
+  const doc = { ...validComment, ...keyed([]) };
   assertEquals(CommentSchema.safeParse(doc).success, false);
 });
 
@@ -81,7 +82,7 @@ const gitMirror = {
 Deno.test("CommentSchema accepts git mirror on a templates-versions comment", () => {
   const doc = {
     ...validComment,
-    sources: [{ collection: "templates-versions", uid: "version1000000000000" }],
+    ...keyed([{ collection: "templates-versions", uid: "version1000000000000" }]),
     git: gitMirror,
   };
   assertEquals(CommentSchema.safeParse(doc).success, true);
@@ -90,7 +91,7 @@ Deno.test("CommentSchema accepts git mirror on a templates-versions comment", ()
 Deno.test("CommentSchema accepts git mirror on a template-components comment", () => {
   const doc = {
     ...validComment,
-    sources: [{ collection: "template-components", uid: "component10000000000" }],
+    ...keyed([{ collection: "template-components", uid: "component10000000000" }]),
     git: gitMirror,
   };
   assertEquals(CommentSchema.safeParse(doc).success, true);
@@ -105,7 +106,7 @@ Deno.test("CommentSchema rejects a git mirror missing comment_id", () => {
   const { comment_id: _omit, ...partial } = gitMirror;
   const doc = {
     ...validComment,
-    sources: [{ collection: "templates", uid: "family10000000000000" }],
+    ...keyed([{ collection: "templates", uid: "family10000000000000" }]),
     git: partial,
   };
   assertEquals(CommentSchema.safeParse(doc).success, false);

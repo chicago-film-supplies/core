@@ -34,11 +34,8 @@ import {
 export interface Thread {
   uid: string;
   sources: DocRefType[];
-  /**
-   * {@link docRefKeys} of `sources`: what a lookup by source queries. Optional
-   * until every stored document carries it (api-cloudrun#853).
-   */
-  query_by_sources?: string[];
+  /** {@link docRefKeys} of `sources`: what a lookup by source queries. */
+  query_by_sources: string[];
   title: string | null;
   last_message_at: FirestoreTimestampType | null;
   last_message_preview: string;
@@ -54,7 +51,7 @@ export interface Thread {
 export const ThreadSchema: z.ZodType<Thread> = z.strictObject({
   uid: ThreadId,
   sources: z.array(DocRef).min(1),
-  query_by_sources: z.array(z.string()).optional(),
+  query_by_sources: z.array(z.string()),
   title: z.string().max(200).meta({ pii: "mask" }).nullable().meta({ column: true, label: "Title" }),
   last_message_at: FirestoreTimestamp.nullable().meta({ column: true, label: "Last Activity" }),
   last_message_preview: z.string().max(280).meta({ pii: "mask", column: true, label: "Last Message" }),

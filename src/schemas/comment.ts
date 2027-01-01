@@ -67,11 +67,8 @@ export interface Comment {
   uid: string;
   uid_thread: string;
   sources: DocRefType[];
-  /**
-   * {@link docRefKeys} of `sources`: what a lookup by source queries. Optional
-   * until every stored document carries it (api-cloudrun#853).
-   */
-  query_by_sources?: string[];
+  /** {@link docRefKeys} of `sources`: what a lookup by source queries. */
+  query_by_sources: string[];
   body: CommentBodyJson;
   body_text: string;
   reactions: Record<string, Record<string, ActorRefType>>;
@@ -91,7 +88,7 @@ export const CommentSchema: z.ZodType<Comment> = z.strictObject({
   uid: FirestoreId,
   uid_thread: ThreadId,
   sources: z.array(DocRef).min(1),
-  query_by_sources: z.array(z.string()).optional(),
+  query_by_sources: z.array(z.string()),
   body: CommentBody,
   // Required (no `.default("")`): the Typesense config declares it so, and a
   // `.default()` never materializes on a write — see the note in `product.ts`.

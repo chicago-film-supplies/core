@@ -1,10 +1,11 @@
 import { assertEquals } from "@std/assert";
 import { ThreadSchema, UpdateThreadInput } from "../src/schemas/thread.ts";
 import { mockTimestamp } from "./helpers/timestamp.ts";
+import { keyed } from "./helpers/source-keys.ts";
 
 const validThread = {
   uid: "thread10000000000000",
-  sources: [{ collection: "orders", uid: "order100000000000000" }],
+  ...keyed([{ collection: "orders", uid: "order100000000000000" }]),
   title: null,
   last_message_at: null,
   last_message_preview: "",
@@ -22,10 +23,10 @@ Deno.test("ThreadSchema validates a default thread", () => {
 Deno.test("ThreadSchema accepts multi-source threads", () => {
   const doc = {
     ...validThread,
-    sources: [
+    ...keyed([
       { collection: "cards", uid: "card1000000000000000" },
       { collection: "orders", uid: "order100000000000000" },
-    ],
+    ]),
   };
   assertEquals(ThreadSchema.safeParse(doc).success, true);
 });
@@ -36,10 +37,10 @@ Deno.test("ThreadSchema accepts an EventCardId composite uid (deterministic even
   const doc = {
     ...validThread,
     uid: "order100000000000000:3f1c9b2e-5d4a-4c7b-9e18-2a6f0d3b7c51:start",
-    sources: [
+    ...keyed([
       { collection: "cards", uid: "order100000000000000:3f1c9b2e-5d4a-4c7b-9e18-2a6f0d3b7c51:start" },
       { collection: "orders", uid: "order100000000000000" },
-    ],
+    ]),
   };
   assertEquals(ThreadSchema.safeParse(doc).success, true);
 });
@@ -50,7 +51,7 @@ Deno.test("ThreadSchema rejects a malformed composite uid", () => {
 });
 
 Deno.test("ThreadSchema rejects empty sources array", () => {
-  const doc = { ...validThread, sources: [] };
+  const doc = { ...validThread, ...keyed([]) };
   assertEquals(ThreadSchema.safeParse(doc).success, false);
 });
 

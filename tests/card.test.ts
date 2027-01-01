@@ -13,6 +13,7 @@ import {
 import type { CustodyStage } from "../src/schemas/mod.ts";
 import { fullBookingBreakdown } from "../src/utils/bookings.ts";
 import { purchasePair } from "./helpers/payable.ts";
+import { keyed } from "./helpers/source-keys.ts";
 
 /**
  * A genuine ORDER-DERIVED EVENT CARD — `sources` names an order, so
@@ -60,7 +61,7 @@ const validCard = {
     uid: "org10000000000000000",
     path: [{ uid: "org10000000000000000", name: "Acme Productions", derived: false }],
   },
-  sources: [{ collection: "fulfillments", uid: "order100000000000000" }],
+  ...keyed([{ collection: "fulfillments", uid: "order100000000000000" }]),
   fulfillments: { leg: "start", customer_collecting: false },
   uid_assignees: [],
   locked: ["card", "subject", "sources"],
@@ -84,7 +85,7 @@ const validTodoCard = {
   ...validCardWithoutPayload,
   uid: "card1000000000000000",
   uid_thread: "thread10000000000000",
-  sources: [],
+  ...keyed([]),
   locked: [],
   destination: null,
   organization: null,
@@ -169,7 +170,7 @@ Deno.test("checkEventCard: the SAME nulls on a to-do are accepted — the refine
 Deno.test("checkEventCard: a non-fulfillments source does not make a card an event card", () => {
   const doc = {
     ...validTodoCard,
-    sources: [{ collection: "invoices", uid: "inv10000000000000000" }],
+    ...keyed([{ collection: "invoices", uid: "inv10000000000000000" }]),
   };
   assertEquals(CardSchema.safeParse(doc).success, true);
 });
@@ -177,10 +178,10 @@ Deno.test("checkEventCard: a non-fulfillments source does not make a card an eve
 Deno.test("CardSchema accepts multiple polymorphic sources", () => {
   const doc = {
     ...validCard,
-    sources: [
+    ...keyed([
       { collection: "fulfillments", uid: "order100000000000000" },
       { collection: "invoices", uid: "inv10000000000000000" },
-    ],
+    ]),
   };
   assertEquals(CardSchema.safeParse(doc).success, true);
 });
@@ -188,7 +189,7 @@ Deno.test("CardSchema accepts multiple polymorphic sources", () => {
 Deno.test("CardSources: an organization source is refused on the document and on both inputs (api-cloudrun#978)", () => {
   const org = { collection: "organizations" as const, uid: "org10000000000000000" };
   const inv = { collection: "invoices" as const, uid: "inv10000000000000000" };
-  const doc = CardSchema.safeParse({ ...validTodoCard, sources: [inv, org] });
+  const doc = CardSchema.safeParse({ ...validTodoCard, ...keyed([inv, org]) });
   assertEquals(doc.success, false);
   assertEquals(doc.error?.issues.map((i) => i.path.join(".")), ["sources"]);
   const create = CreateCardInput.safeParse({ uid_list: validTodoCard.uid_list, subject: "x", sources: [org] });
@@ -197,7 +198,7 @@ Deno.test("CardSources: an organization source is refused on the document and on
   assertEquals(update.error?.issues.map((i) => i.path.join(".")), ["sources"]);
   // The discriminating half: the SAME inputs with the org entry removed parse.
   // A blanket refusal of `sources` would fail these.
-  assertEquals(CardSchema.safeParse({ ...validTodoCard, sources: [inv] }).success, true);
+  assertEquals(CardSchema.safeParse({ ...validTodoCard, ...keyed([inv]) }).success, true);
   assertEquals(CreateCardInput.safeParse({ uid_list: validTodoCard.uid_list, subject: "x", sources: [inv] }).success, true);
   assertEquals(UpdateCardInput.safeParse({ version: 1, sources: [inv] }).success, true);
 });
@@ -414,7 +415,7 @@ Deno.test("the retired `orders` label: its payload key is REFUSED, and its sourc
   assertEquals(CardSchema.safeParse({ ...validCard, orders: { leg: "start", customer_collecting: false } }).success, false);
   // An `orders` source alone is not an event card, so a to-do shaped like one
   // passes the per-kind nulls.
-  const todo = { ...validTodoCard, sources: [{ collection: "orders", uid: "order100000000000000" }] };
+  const todo = { ...validTodoCard, ...keyed([{ collection: "orders", uid: "order100000000000000" }]) };
   assertEquals(CardSchema.safeParse(todo).success, true);
 });
 
@@ -435,7 +436,7 @@ function purchaseCard(over: Partial<Card> = {}) {
     date_fs: mockTimestamp,
     destination: null,
     organization: null,
-    sources: [{ collection: "purchases", uid: PO }],
+    ...keyed([{ collection: "purchases", uid: PO }]),
     purchases: { number: 212, supplier: { uid: "testsupp100000000000", name: "Baycom" } },
     locked: [...PURCHASE_CARD_LOCKED],
     ...over,
@@ -454,9 +455,9 @@ Deno.test("purchase card: getTestDoc builds one, and it is a purchase card, not 
 });
 
 Deno.test("purchase card: the payload names exactly one purchase source; the source alone is a to-do", () => {
-  assertEquals(cardPaths({ ...purchaseCard(), sources: [] }), ["sources"]);
+  assertEquals(cardPaths({ ...purchaseCard(), ...keyed([]) }), ["sources"]);
   assertEquals(
-    cardPaths({ ...purchaseCard(), sources: [{ collection: "purchases", uid: PO }, { collection: "purchases", uid: "testpurch20000000000" }] }),
+    cardPaths({ ...purchaseCard(), ...keyed([{ collection: "purchases", uid: PO }, { collection: "purchases", uid: "testpurch20000000000" }]) }),
     ["sources"],
   );
   // A hand-authored to-do linking a PO: no payload, no action — legal, and NOT the projection's.

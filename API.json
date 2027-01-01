@@ -1041,7 +1041,7 @@
         {
           "kind": "interface",
           "name": "Card",
-          "declaration": "interface Card {\n  uid: string;\n  uid_list: string;\n  uid_thread: string;\n  status: CardStatus;\n  action: CardAction | null;\n  position: number;\n  subject: string;\n  body: CommentBodyJson | null;\n  body_text: string;\n  dates: CardDatesType;\n  all_day: boolean;\n  date_fs: FirestoreTimestampType | null;\n  destination: DocDestinationEndpointType | null;\n  organization: CardOrganizationType | null;\n  sources: DocRefType[];\n  query_by_sources?: string[];\n  fulfillments?: CardFulfillmentsSourceType;\n  purchases?: CardPurchasesSourceType;\n  uid_assignees: string[];\n  locked: CardLockKey[];\n  recurrence_parent_uid: string | null;\n  recurrence_index: number | null;\n  recurrence_overrides: string[];\n  version: number;\n  created_by: ActorRefType;\n  updated_by: ActorRefType;\n  created_at: FirestoreTimestampType;\n  updated_at: FirestoreTimestampType;\n}",
+          "declaration": "interface Card {\n  uid: string;\n  uid_list: string;\n  uid_thread: string;\n  status: CardStatus;\n  action: CardAction | null;\n  position: number;\n  subject: string;\n  body: CommentBodyJson | null;\n  body_text: string;\n  dates: CardDatesType;\n  all_day: boolean;\n  date_fs: FirestoreTimestampType | null;\n  destination: DocDestinationEndpointType | null;\n  organization: CardOrganizationType | null;\n  sources: DocRefType[];\n  query_by_sources: string[];\n  fulfillments?: CardFulfillmentsSourceType;\n  purchases?: CardPurchasesSourceType;\n  uid_assignees: string[];\n  locked: CardLockKey[];\n  recurrence_parent_uid: string | null;\n  recurrence_index: number | null;\n  recurrence_overrides: string[];\n  version: number;\n  created_by: ActorRefType;\n  updated_by: ActorRefType;\n  created_at: FirestoreTimestampType;\n  updated_at: FirestoreTimestampType;\n}",
           "doc": "Card Firestore document shape."
         },
         {
@@ -1395,7 +1395,7 @@
         {
           "kind": "interface",
           "name": "Comment",
-          "declaration": "interface Comment {\n  uid: string;\n  uid_thread: string;\n  sources: DocRefType[];\n  query_by_sources?: string[];\n  body: CommentBodyJson;\n  body_text: string;\n  reactions: Record<string, Record<string, ActorRefType>>;\n  git?: CommentGitMirror;\n  version: number;\n  created_by: ActorRefType;\n  deleted_at: FirestoreTimestampType | null;\n  deleted_by: ActorRefType | null;\n  updated_by: ActorRefType;\n  created_at: FirestoreTimestampType;\n  updated_at: FirestoreTimestampType;\n}",
+          "declaration": "interface Comment {\n  uid: string;\n  uid_thread: string;\n  sources: DocRefType[];\n  query_by_sources: string[];\n  body: CommentBodyJson;\n  body_text: string;\n  reactions: Record<string, Record<string, ActorRefType>>;\n  git?: CommentGitMirror;\n  version: number;\n  created_by: ActorRefType;\n  deleted_at: FirestoreTimestampType | null;\n  deleted_by: ActorRefType | null;\n  updated_by: ActorRefType;\n  created_at: FirestoreTimestampType;\n  updated_at: FirestoreTimestampType;\n}",
           "doc": "Comment Firestore document shape."
         },
         {
@@ -8769,7 +8769,7 @@
         {
           "kind": "interface",
           "name": "Thread",
-          "declaration": "interface Thread {\n  uid: string;\n  sources: DocRefType[];\n  query_by_sources?: string[];\n  title: string | null;\n  last_message_at: FirestoreTimestampType | null;\n  last_message_preview: string;\n  comment_count: number;\n  version: number;\n  created_by: ActorRefType;\n  updated_by: ActorRefType;\n  created_at: FirestoreTimestampType;\n  updated_at: FirestoreTimestampType;\n}",
+          "declaration": "interface Thread {\n  uid: string;\n  sources: DocRefType[];\n  query_by_sources: string[];\n  title: string | null;\n  last_message_at: FirestoreTimestampType | null;\n  last_message_preview: string;\n  comment_count: number;\n  version: number;\n  created_by: ActorRefType;\n  updated_by: ActorRefType;\n  created_at: FirestoreTimestampType;\n  updated_at: FirestoreTimestampType;\n}",
           "doc": "Thread Firestore document shape."
         },
         {
@@ -14209,7 +14209,7 @@
         {
           "kind": "interface",
           "name": "Card",
-          "declaration": "interface Card {\n  uid: string;\n  uid_list: string;\n  uid_thread: string;\n  status: CardStatus;\n  action: CardAction | null;\n  position: number;\n  subject: string;\n  body: CommentBodyJson | null;\n  body_text: string;\n  dates: CardDatesType;\n  all_day: boolean;\n  date_fs: FirestoreTimestampType | null;\n  destination: DocDestinationEndpointType | null;\n  organization: CardOrganizationType | null;\n  sources: DocRefType[];\n  query_by_sources?: string[];\n  fulfillments?: CardFulfillmentsSourceType;\n  purchases?: CardPurchasesSourceType;\n  uid_assignees: string[];\n  locked: CardLockKey[];\n  recurrence_parent_uid: string | null;\n  recurrence_index: number | null;\n  recurrence_overrides: string[];\n  version: number;\n  created_by: ActorRefType;\n  updated_by: ActorRefType;\n  created_at: FirestoreTimestampType;\n  updated_at: FirestoreTimestampType;\n}",
+          "declaration": "interface Card {\n  uid: string;\n  uid_list: string;\n  uid_thread: string;\n  status: CardStatus;\n  action: CardAction | null;\n  position: number;\n  subject: string;\n  body: CommentBodyJson | null;\n  body_text: string;\n  dates: CardDatesType;\n  all_day: boolean;\n  date_fs: FirestoreTimestampType | null;\n  destination: DocDestinationEndpointType | null;\n  organization: CardOrganizationType | null;\n  sources: DocRefType[];\n  query_by_sources: string[];\n  fulfillments?: CardFulfillmentsSourceType;\n  purchases?: CardPurchasesSourceType;\n  uid_assignees: string[];\n  locked: CardLockKey[];\n  recurrence_parent_uid: string | null;\n  recurrence_index: number | null;\n  recurrence_overrides: string[];\n  version: number;\n  created_by: ActorRefType;\n  updated_by: ActorRefType;\n  created_at: FirestoreTimestampType;\n  updated_at: FirestoreTimestampType;\n}",
           "doc": "Card Firestore document shape."
         },
         {
@@ -22024,7 +22024,7 @@
         {
           "kind": "interface",
           "name": "Thread",
-          "declaration": "interface Thread {\n  uid: string;\n  sources: DocRefType[];\n  query_by_sources?: string[];\n  title: string | null;\n  last_message_at: FirestoreTimestampType | null;\n  last_message_preview: string;\n  comment_count: number;\n  version: number;\n  created_by: ActorRefType;\n  updated_by: ActorRefType;\n  created_at: FirestoreTimestampType;\n  updated_at: FirestoreTimestampType;\n}",
+          "declaration": "interface Thread {\n  uid: string;\n  sources: DocRefType[];\n  query_by_sources: string[];\n  title: string | null;\n  last_message_at: FirestoreTimestampType | null;\n  last_message_preview: string;\n  comment_count: number;\n  version: number;\n  created_by: ActorRefType;\n  updated_by: ActorRefType;\n  created_at: FirestoreTimestampType;\n  updated_at: FirestoreTimestampType;\n}",
           "doc": "Thread Firestore document shape."
         },
         {
@@ -22054,7 +22054,7 @@
         {
           "kind": "interface",
           "name": "Comment",
-          "declaration": "interface Comment {\n  uid: string;\n  uid_thread: string;\n  sources: DocRefType[];\n  query_by_sources?: string[];\n  body: CommentBodyJson;\n  body_text: string;\n  reactions: Record<string, Record<string, ActorRefType>>;\n  git?: CommentGitMirror;\n  version: number;\n  created_by: ActorRefType;\n  deleted_at: FirestoreTimestampType | null;\n  deleted_by: ActorRefType | null;\n  updated_by: ActorRefType;\n  created_at: FirestoreTimestampType;\n  updated_at: FirestoreTimestampType;\n}",
+          "declaration": "interface Comment {\n  uid: string;\n  uid_thread: string;\n  sources: DocRefType[];\n  query_by_sources: string[];\n  body: CommentBodyJson;\n  body_text: string;\n  reactions: Record<string, Record<string, ActorRefType>>;\n  git?: CommentGitMirror;\n  version: number;\n  created_by: ActorRefType;\n  deleted_at: FirestoreTimestampType | null;\n  deleted_by: ActorRefType | null;\n  updated_by: ActorRefType;\n  created_at: FirestoreTimestampType;\n  updated_at: FirestoreTimestampType;\n}",
           "doc": "Comment Firestore document shape."
         },
         {

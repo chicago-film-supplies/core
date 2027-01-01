@@ -2,7 +2,7 @@
  * What a thread, comment or card belongs to (api-cloudrun#853): a pointer with
  * no name, and the `query_by_sources` strings a lookup queries.
  */
-import { assertEquals } from "@std/assert";
+import { assertEquals, assertThrows } from "@std/assert";
 import type { z } from "zod";
 import {
   CardSchema,
@@ -43,15 +43,15 @@ Deno.test("docRefKeys is <collection>:<uid> of each source, in order", () => {
 for (const [name, schema, doc] of STORED) {
   Deno.test(`a ${name} stores its source keys, and a stale list is refused`, () => {
     assertEquals(issuePaths(schema, { ...doc, sources, query_by_sources: keys }), []);
-    // Legal until the backfill has run.
-    assertEquals(issuePaths(schema, { ...doc, sources }), []);
+    const { query_by_sources: _, ...bare } = doc;
+    assertEquals(issuePaths(schema, { ...bare, sources }), ["query_by_sources"]);
     for (const stale of [[], keys.slice(0, 1), keys.toReversed(), [...keys, "orders:order100000000000000"]]) {
       assertEquals(issuePaths(schema, { ...doc, sources, query_by_sources: stale }), ["query_by_sources"]);
     }
   });
 
   Deno.test(`a ${name} refuses a source that carries a name`, () => {
-    assertEquals(issuePaths(schema, { ...doc, sources: [NAMED] }), ["sources.0"]);
+    assertEquals(issuePaths(schema, { ...doc, sources: [NAMED], query_by_sources: keys.slice(0, 1) }), ["sources.0"]);
   });
 }
 
@@ -81,4 +81,10 @@ Deno.test("the four inputs drop a source's name instead of refusing it", () => {
   // The other required fields are missing on purpose; only `sources` is read.
   assertEquals(create([NAMED]), []);
   assertEquals(create([org]), ["prototype.sources"]);
+});
+
+Deno.test("getTestDoc states the keys of the sources it is given, unless the test states its own", () => {
+  const built = getTestDoc(ThreadSchema, { sources }, now);
+  assertEquals(built.query_by_sources, keys);
+  assertThrows(() => getTestDoc(ThreadSchema, { sources, query_by_sources: [] }, now), Error, "query_by_sources");
 });

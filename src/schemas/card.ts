@@ -328,11 +328,8 @@ export interface Card {
   destination: DocDestinationEndpointType | null;
   organization: CardOrganizationType | null;
   sources: DocRefType[];
-  /**
-   * {@link docRefKeys} of `sources`: what a lookup by source queries. Optional
-   * until every stored document carries it (api-cloudrun#853).
-   */
-  query_by_sources?: string[];
+  /** {@link docRefKeys} of `sources`: what a lookup by source queries. */
+  query_by_sources: string[];
   /** The `fulfillments` source payload — present iff `sources` names a fulfillment. See {@link CardFulfillmentsSource}. */
   fulfillments?: CardFulfillmentsSourceType;
   /**
@@ -558,7 +555,7 @@ export const CardSchema: z.ZodType<Card> = z.strictObject({
   // ⚠️ The witness is gone by design — that repair is why this line can exist.
   organization: CardOrganization.nullable().meta({ label: "Organization" }),
   sources: CardSources.meta({ label: "Source" }),
-  query_by_sources: z.array(z.string()).optional(),
+  query_by_sources: z.array(z.string()),
   // ABSENT rather than null off an event card, by rule — see
   // `CardFulfillmentsSource`. Required ON an event card by `checkEventCard`.
   fulfillments: CardFulfillmentsSource.optional(),

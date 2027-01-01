@@ -58,7 +58,6 @@ const OVERRIDES: Record<string, Record<string, unknown>> = {
   // its purchase, and the first enum member of `collection` is not `purchases`.
   "purchase-credit": {
     sources: [{ collection: "purchases", uid: "testpurch10000000000" }],
-    query_by_sources: ["purchases:testpurch10000000000"],
   },
   // `names` is sorted and unique, and `names_key` is derived from it.
   "name-synonym": { names: ["tim", "timothy"], names_key: "tim timothy" },
