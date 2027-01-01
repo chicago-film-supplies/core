@@ -1287,13 +1287,16 @@ export const TEMPLATE_HELPER_DENYLIST: Record<string, string[]> = {
   // document, and a printed unit's CURRENT serial is its `serial_number`.
   // `unitSupplier` / `unitOwnership` read a unit's open history entry, for the
   // api's refusing writers and the manager's pickers; a template holds no unit
-  // document either.
+  // document either. `sameSerial` / `serialHolder` are the uniqueness rule, asked
+  // when a serial is typed.
   units: [
     "foldRosterSession", // the roster fold over one write, missed trips included — write-path only
     "foldRosterUnits",
     "normalizeUnitSet",
     "parseUnitRanges",
+    "sameSerial",
     "serialAt",
+    "serialHolder",
     "suggestUnits",
     "unitOwnership",
     "unitSupplier",

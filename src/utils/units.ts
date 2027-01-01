@@ -17,6 +17,7 @@ import {
   CUSTODY_LADDERS,
   CUSTODY_TRANSITION_IDS,
   CUSTODY_TRANSITIONS,
+  foldSerial,
   type CustodyStage,
   type DocSourceType,
   isChainStage,
@@ -131,6 +132,28 @@ export function serialAt(
     }
   }
   return history.slice(from, to).at(-1)?.serial_number ?? null;
+}
+
+/** Whether two serials are one serial: their `foldSerial`s are equal. */
+export function sameSerial(a: string, b: string): boolean {
+  return foldSerial(a) === foldSerial(b);
+}
+
+/**
+ * The active unit that carries `serial` now, or `null`. `units` are ONE product's:
+ * a serial is unique within a product, not across them. Pass `exceptNumber` for
+ * the unit being edited, which may respell its own serial.
+ */
+export function serialHolder<U extends Pick<UnitType, "number" | "status" | "serial_number">>(
+  units: Iterable<U>,
+  serial: string,
+  exceptNumber: number | null = null,
+): U | null {
+  for (const unit of units) {
+    if (unit.status !== "active" || unit.serial_number === null || unit.number === exceptNumber) continue;
+    if (sameSerial(unit.serial_number, serial)) return unit;
+  }
+  return null;
 }
 
 // ── Ownership ────────────────────────────────────────────────────────

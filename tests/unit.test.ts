@@ -416,3 +416,10 @@ Deno.test("MovementAllocationInput / StoreTransferLineInput: units are exactly `
   assert(StoreTransferLineInput.safeParse({ ...line, units: [1001, 1002] }).success);
   assertRefused(StoreTransferLineInput.safeParse({ ...line, units: [1001] }), "exactly `quantity`");
 });
+
+Deno.test("UpdateUnitInput: a serial is trimmed, and needs a letter or a digit", () => {
+  const change = (serial_number: string) => UpdateUnitInput.safeParse({ version: 0, serial: { serial_number, reason: "initial", notes: "" } });
+  assertEquals(change("  SN-1 ").data?.serial?.serial_number, "SN-1");
+  assertRefused(change("---"), "at least one letter or digit");
+  assert(!change("   ").success);
+});

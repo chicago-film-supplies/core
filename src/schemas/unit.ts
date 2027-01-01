@@ -59,6 +59,31 @@ export const UnitNumber: z.ZodType<number> = z.int().min(1);
 export const SerialNumber: z.ZodType<string> = z.string().min(1).max(100);
 
 /**
+ * **The ONE rule for "are these two serials the same serial?"** Two serials are
+ * the same when their folds are equal: only letters and digits count, and case
+ * does not. "SN 12-3", "sn12-3" and "SN123" are one serial.
+ *
+ * A serial is unique among the ACTIVE units of ONE product, never across
+ * products: a serial means something only to whoever issued it, so two makers may
+ * both use "001". That scope is also what makes dropping punctuation safe.
+ *
+ * ⚠️ Not `foldName`, which turns punctuation into a space and so keeps "12-3" and
+ * "123" apart. Leaving out a dash is the likeliest way to type one serial twice.
+ *
+ * ⚠️ For comparing only. The serial is stored and shown as it was typed.
+ */
+export function foldSerial(serial: string): string {
+  return serial.normalize("NFKD").replace(/[^\p{L}\p{N}]+/gu, "").toLowerCase();
+}
+
+/**
+ * A serial as an input takes it: trimmed, with at least one letter or digit,
+ * since {@link foldSerial} would otherwise make "---" and "..." one serial.
+ */
+export const SerialNumberInput: z.ZodType<string> = z.string().trim().min(1).max(100)
+  .refine((s) => foldSerial(s) !== "", { message: "A serial needs at least one letter or digit" });
+
+/**
  * The most units one product's roster may hold before it has to be split by
  * number block. It also caps every {@link UnitSet}, so no single set can name
  * more units than one roster document is sized for (about 120 B per `out`
@@ -398,7 +423,7 @@ export interface UpdateUnitInputType {
 export const UpdateUnitInput: z.ZodType<UpdateUnitInputType> = z.object({
   version: z.int().min(0),
   serial: z.object({
-    serial_number: SerialNumber.nullable(),
+    serial_number: SerialNumberInput.nullable(),
     reason: UnitUserSerialReasonEnum,
     notes: z.string().max(500).meta({ pii: "mask" }),
   }).optional(),

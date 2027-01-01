@@ -32,7 +32,9 @@ import {
   RosterFoldError,
   type RosterMovement,
   type RosterUnits,
+  sameSerial,
   serialAt,
+  serialHolder,
   suggestUnits,
   toUnitRanges,
   unitOwnership,
@@ -988,4 +990,24 @@ Deno.test("ruling 235: a hired unit joins a roster opened at its first receipt, 
     assertEquals(Object.keys(back), ["2"], outCode);
     assertThrows(() => foldRosterUnits(back, step(outCode, outType, true, [1])), RosterFoldError, undefined, "a unit already gone");
   }
+});
+
+// ── Serials ──
+
+Deno.test("sameSerial: only letters and digits count, and case does not", () => {
+  for (const spelling of ["SN123", "sn-123", " SN 12-3 ", "S/N.123", "ＳＮ１２３"]) {
+    assert(sameSerial("SN-12-3", spelling), spelling);
+  }
+  for (const other of ["SN124", "SN1230", "123"]) assert(!sameSerial("SN-12-3", other), other);
+});
+
+Deno.test("serialHolder: the active unit carrying the serial, whatever its spelling", () => {
+  const units = [
+    { number: 1, status: "vacant" as const, serial_number: null },
+    { number: 2, status: "active" as const, serial_number: null },
+    { number: 3, status: "active" as const, serial_number: "AB-12" },
+  ];
+  assertEquals(serialHolder(units, "ab12")?.number, 3);
+  assertEquals(serialHolder(units, "ab13"), null);
+  assertEquals(serialHolder(units, "AB12", 3), null, "a unit may respell its own serial");
 });

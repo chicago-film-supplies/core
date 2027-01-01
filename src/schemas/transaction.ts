@@ -51,7 +51,7 @@
  */
 import { z } from "zod";
 import { BookedProductUid, BookingId, FirestoreId, isCustomItemUid, ItemUid, MovementId, OutOfServiceId, UnitId, XeroId } from "./_uid.ts";
-import { SerialNumber, UnitNumber, UnitSet } from "./unit.ts";
+import { SerialNumber, SerialNumberInput, UnitNumber, UnitSet } from "./unit.ts";
 import { chicagoInstant } from "./_datetime.ts";
 import { getNodeMeta } from "./zod-walk.ts";
 import { rowOffBookingIssue } from "../utils/booking-id.ts";
@@ -2939,7 +2939,7 @@ export interface MovementUnitInputType {
 /** Zod schema for {@link MovementUnitInputType}. */
 export const MovementUnitInput: z.ZodType<MovementUnitInputType> = z.object({
   number: UnitNumber,
-  serial_number: SerialNumber.optional(),
+  serial_number: SerialNumberInput.optional(),
 });
 
 /** Input for creating a manual movement. */

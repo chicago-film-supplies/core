@@ -10598,6 +10598,14 @@
         },
         {
           "kind": "function",
+          "name": "foldSerial",
+          "signature": "foldSerial(serial: string): string",
+          "doc": "**The ONE rule for \"are these two serials the same serial?\"** Two serials are\nthe same when their folds are equal: only letters and digits count, and case\ndoes not. \"SN 12-3\", \"sn12-3\" and \"SN123\" are one serial.\n\nA serial is unique among the ACTIVE units of ONE product, never across\nproducts: a serial means something only to whoever issued it, so two makers may\nboth use \"001\". That scope is also what makes dropping punctuation safe.\n\n⚠️ Not `foldName`, which turns punctuation into a space and so keeps \"12-3\" and\n\"123\" apart. Leaving out a dash is the likeliest way to type one serial twice.\n\n⚠️ For comparing only. The serial is stored and shown as it was typed.",
+          "paramTags": [],
+          "returnsTag": null
+        },
+        {
+          "kind": "function",
           "name": "formatRecoveryCode",
           "signature": "formatRecoveryCode(code: string): string",
           "doc": "A recovery or setup code as it is shown and written down: `ABCD-EFGH-JKLM-NPQR`.",
@@ -19246,6 +19254,12 @@
         },
         {
           "kind": "variable",
+          "name": "SerialNumberInput",
+          "declaration": "const SerialNumberInput: z.ZodType<string>;",
+          "doc": "A serial as an input takes it: trimmed, with at least one letter or digit,\nsince {@link foldSerial} would otherwise make \"---\" and \"...\" one serial."
+        },
+        {
+          "kind": "variable",
           "name": "UNIT_STATUSES",
           "declaration": "const UNIT_STATUSES: \"active\" | \"vacant\" | \"retired\"[];",
           "doc": "Whether a number is in use.\n\n- `active` — in CFS's CUSTODY, and on the product's roster. Not \"owned\": a\n  unit subrented from a supplier is active too. WHOSE it is is its open\n  history entry's `supplier` (`unitOwnership`, `@cfs/core/utils/units`).\n- `vacant` — not in CFS's custody right now (sold, written off, returned to\n  its supplier, never activated). The number can take a replacement unit with\n  a new serial. EVERY departure leaves a number vacant (owner, 2026-10-03);\n  nothing retires one implicitly.\n- `retired` — never to be reused. Only an operator retires a number, and only\n  from `vacant`."
@@ -19351,6 +19365,14 @@
           "name": "UpdateUnitInputType",
           "declaration": "interface UpdateUnitInputType {\n  version: number;\n  serial?: UnitSerialChangeInputType;\n  status?: UnitUserStatusType;\n}",
           "doc": "Body of `PUT /units/{uid}`: change the serial, retire the number, or both.\n\nA serial remap does NOT cascade into past movements — `MovementUnit` keeps\nthe serial as a snapshot of the moment it moved."
+        },
+        {
+          "kind": "function",
+          "name": "foldSerial",
+          "signature": "foldSerial(serial: string): string",
+          "doc": "**The ONE rule for \"are these two serials the same serial?\"** Two serials are\nthe same when their folds are equal: only letters and digits count, and case\ndoes not. \"SN 12-3\", \"sn12-3\" and \"SN123\" are one serial.\n\nA serial is unique among the ACTIVE units of ONE product, never across\nproducts: a serial means something only to whoever issued it, so two makers may\nboth use \"001\". That scope is also what makes dropping punctuation safe.\n\n⚠️ Not `foldName`, which turns punctuation into a space and so keeps \"12-3\" and\n\"123\" apart. Leaving out a dash is the likeliest way to type one serial twice.\n\n⚠️ For comparing only. The serial is stored and shown as it was typed.",
+          "paramTags": [],
+          "returnsTag": null
         }
       ]
     },
@@ -34314,9 +34336,25 @@
         },
         {
           "kind": "function",
+          "name": "sameSerial",
+          "signature": "sameSerial(a: string, b: string): boolean",
+          "doc": "Whether two serials are one serial: their `foldSerial`s are equal.",
+          "paramTags": [],
+          "returnsTag": null
+        },
+        {
+          "kind": "function",
           "name": "serialAt",
           "signature": "serialAt(unit: Pick<UnitType, \"serial_history\">, instant: string | null): string | null",
           "doc": "The serial of the physical unit that held a number at `instant` — or, with\n`instant` `null`, of the one that holds it now. `null` when no serial was\never recorded for that unit.\n\n🔴 **Not \"the history entry open at `instant`\".** A number changes PHYSICAL\nunit only at a `replaced` or `subrented` entry ({@link DEVICE_BOUNDARY_REASONS});\n`initial` and `corrected` entries restate the serial of the unit already\nthere. So this finds the span of history between the boundary entries either\nside of `instant` and returns that span's LATEST serial. A `subrented` entry\nis a boundary because a supplier's device is never the CFS-era unit before\nit, even under the same number. The open-entry reading is wrong both ways that matter: the\nwalkie's serials were pasted (`initial`) on 2026-10-07, after most of its\nlosses, so no entry is open at the loss; and a `corrected` entry after the\nloss fixes a typo in the same radio's serial.\n\nA closed span still answers — a write-off closes the open entry, and the\nwritten-off radio's serial is what an invoice for it names.",
+          "paramTags": [],
+          "returnsTag": null
+        },
+        {
+          "kind": "function",
+          "name": "serialHolder",
+          "signature": "serialHolder(units: Iterable<U>, serial: string, _: unknown): U | null",
+          "doc": "The active unit that carries `serial` now, or `null`. `units` are ONE product's:\na serial is unique within a product, not across them. Pass `exceptNumber` for\nthe unit being edited, which may respell its own serial.",
           "paramTags": [],
           "returnsTag": null
         },

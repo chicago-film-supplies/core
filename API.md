@@ -22184,6 +22184,21 @@ The ONE comparison of two person names: trimmed and lower-cased.
 ⚠️ `toLowerCase`, not `toLocaleLowerCase`: the answer must not depend on the
 runtime's locale.
 
+### `foldSerial(serial: string): string`
+
+**The ONE rule for "are these two serials the same serial?"** Two serials are
+the same when their folds are equal: only letters and digits count, and case
+does not. "SN 12-3", "sn12-3" and "SN123" are one serial.
+
+A serial is unique among the ACTIVE units of ONE product, never across
+products: a serial means something only to whoever issued it, so two makers may
+both use "001". That scope is also what makes dropping punctuation safe.
+
+⚠️ Not `foldName`, which turns punctuation into a space and so keeps "12-3" and
+"123" apart. Leaving out a dash is the likeliest way to type one serial twice.
+
+⚠️ For comparing only. The serial is stored and shown as it was typed.
+
 ### `formatRecoveryCode(code: string): string`
 
 A recovery or setup code as it is shown and written down: `ABCD-EFGH-JKLM-NPQR`.
@@ -39087,6 +39102,15 @@ identity: a replaced radio keeps its number and takes a new serial.
 const SerialNumber: z.ZodType<string>;
 ```
 
+### `SerialNumberInput`
+
+A serial as an input takes it: trimmed, with at least one letter or digit,
+since {@link foldSerial} would otherwise make "---" and "..." one serial.
+
+```ts
+const SerialNumberInput: z.ZodType<string>;
+```
+
 ### `UNIT_STATUSES`
 
 Whether a number is in use.
@@ -39295,6 +39319,21 @@ interface UpdateUnitInputType {
   status?: UnitUserStatusType;
 }
 ```
+
+### `foldSerial(serial: string): string`
+
+**The ONE rule for "are these two serials the same serial?"** Two serials are
+the same when their folds are equal: only letters and digits count, and case
+does not. "SN 12-3", "sn12-3" and "SN123" are one serial.
+
+A serial is unique among the ACTIVE units of ONE product, never across
+products: a serial means something only to whoever issued it, so two makers may
+both use "001". That scope is also what makes dropping punctuation safe.
+
+⚠️ Not `foldName`, which turns punctuation into a space and so keeps "12-3" and
+"123" apart. Leaving out a dash is the likeliest way to type one serial twice.
+
+⚠️ For comparing only. The serial is stored and shown as it was typed.
 
 ## `@cfs/core/schemas/unit-roster`
 
@@ -68166,6 +68205,10 @@ shelf's flagged ones.
 Without `scope.records` the loss buckets offer nothing: a unit away or flagged
 belongs to a record, and the fold refuses one the movement does not name.
 
+### `sameSerial(a: string, b: string): boolean`
+
+Whether two serials are one serial: their `foldSerial`s are equal.
+
 ### `serialAt(unit: Pick<UnitType, "serial_history">, instant: string | null): string | null`
 
 The serial of the physical unit that held a number at `instant` — or, with
@@ -68185,6 +68228,12 @@ loss fixes a typo in the same radio's serial.
 
 A closed span still answers — a write-off closes the open entry, and the
 written-off radio's serial is what an invoice for it names.
+
+### `serialHolder(units: Iterable<U>, serial: string, _: unknown): U | null`
+
+The active unit that carries `serial` now, or `null`. `units` are ONE product's:
+a serial is unique within a product, not across them. Pass `exceptNumber` for
+the unit being edited, which may respell its own serial.
 
 ### `suggestUnits(available: Iterable<number>, count: number): number[] | null`
 

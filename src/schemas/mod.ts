@@ -1948,6 +1948,7 @@ export {
 export {
   CreateUnitsInput,
   type CreateUnitsInputType,
+  foldSerial,
   MAX_UNITS_PER_CREATE,
   MAX_UNITS_PER_ROSTER,
   SERIAL_CHANGE_REASONS,
