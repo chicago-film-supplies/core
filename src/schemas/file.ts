@@ -439,13 +439,6 @@ export type ImageView = typeof IMAGE_VIEWS[number];
 /** Zod schema for {@link ImageView}. */
 export const ImageViewEnum: z.ZodType<ImageView> = z.enum(IMAGE_VIEWS);
 
-/** The backdrop a cutout is shown on. */
-export const IMAGE_BACKGROUNDS = ["auto", "light", "dark"] as const;
-/** One of {@link IMAGE_BACKGROUNDS}. */
-export type ImageBackground = typeof IMAGE_BACKGROUNDS[number];
-/** Zod schema for {@link ImageBackground}. */
-export const ImageBackgroundEnum: z.ZodType<ImageBackground> = z.enum(IMAGE_BACKGROUNDS);
-
 /** Which version of an image is shown. */
 export const IMAGE_DISPLAY_SOURCES = ["cutout", "original"] as const;
 /** One of {@link IMAGE_DISPLAY_SOURCES}. */
@@ -485,7 +478,6 @@ export interface FileImage {
   credit: string | null;
   source: ImageSource | null;
   view: ImageView | null;
-  background: ImageBackground | null;
   focal_point: ImageFocalPoint | null;
   digital_source_type: ImageDigitalSourceType | null;
   display_source: ImageDisplaySource | null;
@@ -508,7 +500,6 @@ export const FileImageSchema: z.ZodType<FileImage> = z.strictObject({
   credit: z.string().trim().min(1).max(200).nullable().meta({ ...FOLLOWS, pii: "mask", column: true, label: "Credit" }),
   source: ImageSourceEnum.nullable().meta({ ...FOLLOWS, column: true, label: "Image Source" }),
   view: ImageViewEnum.nullable().meta({ ...FOLLOWS, column: true, label: "View" }),
-  background: ImageBackgroundEnum.nullable().meta(FOLLOWS),
   focal_point: z.strictObject({ x: z.number().min(0).max(1), y: z.number().min(0).max(1) }).nullable()
     .meta({ ...FOLLOWS, shared: "value" }),
   digital_source_type: ImageDigitalSourceTypeEnum.nullable().meta(FOLLOWS),
@@ -553,9 +544,34 @@ export const FileCustomerScopeSchema: z.ZodType<FileCustomerScope> = z.strictObj
 
 // ── The document ────────────────────────────────────────────────────
 
-/** Why a recipe produced nothing the last time it ran. */
+/**
+ * Why the image service will never process a photo. Its own refusal codes
+ * (`api-cloudrun/bgremove/app.py`), so a screen can word each one. A code that is
+ * not here is refused, never stored as "unknown".
+ *
+ * - `too_many_pixels` — larger than the service will open;
+ * - `animated` — a moving image, not a photo;
+ * - `undecodable` — damaged, or not a JPEG, PNG, WebP or HEIC;
+ * - `no_subject` — no item was found to cut out;
+ * - `output_too_large` — the result is too big to store.
+ */
+export const IMAGE_FAILURE_CODES = [
+  "too_many_pixels",
+  "animated",
+  "undecodable",
+  "no_subject",
+  "output_too_large",
+] as const;
+/** One of {@link IMAGE_FAILURE_CODES}. */
+export type ImageFailureCode = typeof IMAGE_FAILURE_CODES[number];
+/** Zod schema for {@link ImageFailureCode}. */
+export const ImageFailureCodeEnum: z.ZodType<ImageFailureCode> = z.enum(IMAGE_FAILURE_CODES);
+
+/** Why a recipe produced nothing the last time it ran. Only an image output can fail. */
 export interface FileFailure {
   at: FirestoreTimestampType;
+  code: ImageFailureCode;
+  /** The service's own words, for whoever investigates. */
   error: string;
 }
 
@@ -688,9 +704,9 @@ function checkFileImage(doc: FileDoc, root: FileRootNode, kind: FileRecordKind, 
   }
   if (image === null) return;
 
-  const { alt, credit, source, view, background, focal_point, digital_source_type, display_source, requested } = image;
+  const { alt, credit, source, view, focal_point, digital_source_type, display_source, requested } = image;
   if (isFileOutputKind(kind)) {
-    const stated = { credit, source, view, background, focal_point, digital_source_type, display_source, requested };
+    const stated = { credit, source, view, focal_point, digital_source_type, display_source, requested };
     for (const [field, value] of Object.entries(stated)) {
       if (value !== null) issue(["image", field], "the original describes the photo; an output states nothing");
     }
@@ -698,7 +714,7 @@ function checkFileImage(doc: FileDoc, root: FileRootNode, kind: FileRecordKind, 
     return;
   }
 
-  for (const [field, value] of Object.entries({ source, background, display_source, requested })) {
+  for (const [field, value] of Object.entries({ source, display_source, requested })) {
     if (value === null) issue(["image", field], "an original image must state this");
   }
   if (source !== null && source !== "cfs" && credit === null) {
@@ -792,7 +808,7 @@ export const FileSchema: z.ZodType<FileDoc> = z.strictObject({
   filename: z.string().min(1).max(260).meta({ ...OWN, pii: "mask", column: true, label: "Filename" }),
   recipe: FileRecipeSchema.nullable().meta(OWN),
   image: FileImageSchema.nullable(),
-  failure: z.strictObject({ at: FirestoreTimestamp, error: z.string().min(1).max(500) }).nullable().meta(OWN),
+  failure: z.strictObject({ at: FirestoreTimestamp, code: ImageFailureCodeEnum, error: z.string().min(1).max(500) }).nullable().meta(OWN),
   shared_with_customer: z.boolean().meta({ ...OWN, column: true, label: "Shared With Customer" }),
   customer_scope: FileCustomerScopeSchema.nullable().meta(OWN),
   uid_copied_from: FirestoreId.nullable().meta(OWN),

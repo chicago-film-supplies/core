@@ -23,14 +23,6 @@ import {
 } from "../schemas/mod.ts";
 import { isDirectComponent } from "./order-lines.ts";
 
-/**
- * Re-exported from `schemas/product.ts`, where it must live so `ProductSchema`'s
- * denormalization refinement can call it without inverting the strict
- * utils → schemas import direction. Import it from here — this is the writers'
- * entry point. (Same arrangement as `deriveName` in `utils/contact-name.ts`.)
- */
-export { deriveProductImageUuids } from "../schemas/mod.ts";
-
 /** Product types that have an inventory ledger. */
 const LEDGER_TYPES: ReadonlySet<string> = new Set<ProductTypeType>(["rental", "sale"]);
 

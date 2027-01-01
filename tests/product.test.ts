@@ -1,7 +1,8 @@
 import { assertEquals } from "@std/assert";
 import { datedPrice, FIVE_DAY_WEEK, FIXED } from "./helpers/formulas.ts";
-import { AuthoredComponentSchema, ComponentSchema, CreateProductInput, deriveProductImageUuids, ProductSchema, roundComponentQuantity, UpdateProductInput } from "../src/schemas/product.ts";
+import { AuthoredComponentSchema, ComponentSchema, CreateProductInput, ProductSchema, roundComponentQuantity, UpdateProductInput } from "../src/schemas/product.ts";
 import { getTestDoc } from "../src/schemas/testing.ts";
+import { fid } from "./helpers/ids.ts";
 import { mockTimestamp } from "./helpers/timestamp.ts";
 
 const base = getTestDoc(ProductSchema, { uid_thread: "testthread0000000001" }, { now: mockTimestamp });
@@ -367,124 +368,23 @@ Deno.test("ProductSchema xero_code: optional, nullable, non-empty", () => {
   assertEquals(ProductSchema.safeParse({ ...validProduct, xero_code: 406 }).success, false);
 });
 
-// ── images[] + the query_by_images denormalization invariant ─────────
+// ── uid_images ──────────────────────────────────────────────────────
 
-const IMG_A = "11111111-1111-4111-8111-111111111111";
-const IMG_A_CUT = "aaaaaaaa-1111-4111-8111-111111111111";
-const IMG_B = "22222222-2222-4222-8222-222222222222";
-
-const imageRow = (uuid: string, uuid_cutout: string | null = null) => ({
-  uuid,
-  uuid_cutout,
-  alt: null,
-  width: null,
-  height: null,
-});
-
-Deno.test("ProductSchema images: back-compat — neither field is required", () => {
-  // The ~531 existing product docs carry no images at all.
+Deno.test("ProductSchema uid_images: absent is the only way to say none, and a photo is listed once", () => {
+  const [a, b] = [fid("photoA"), fid("photoB")];
+  const refusedAt = (uid_images: unknown) =>
+    ProductSchema.safeParse({ ...validProduct, uid_images }).error?.issues.map((i) => i.path.join(".")) ?? [];
+  assertEquals("uid_images" in validProduct, false);
   assertEquals(ProductSchema.safeParse(validProduct).success, true);
+  assertEquals(refusedAt([b, a]), []);
+  assertEquals(refusedAt([]), ["uid_images"], "an empty list is a second spelling of none");
+  assertEquals(refusedAt([a, b, a]), ["uid_images"], "twice");
+  assertEquals(refusedAt(["not an id"]), ["uid_images.0"]);
 });
 
-Deno.test("ProductSchema images: an image row requires every field, nullable but present", () => {
-  const withImages = {
-    ...validProduct,
-    images: [imageRow(IMG_A)],
-    query_by_images: [IMG_A],
-  };
-  assertEquals(ProductSchema.safeParse(withImages).success, true);
-
-  // `validateBeforeWrite` writes the RAW doc, so a schema `.default()` never
-  // materializes — an omitted field would persist as absent. Reject it here.
-  for (const drop of ["uuid_cutout", "alt", "width", "height"]) {
-    const row: Record<string, unknown> = { ...imageRow(IMG_A) };
-    delete row[drop];
-    assertEquals(
-      ProductSchema.safeParse({ ...withImages, images: [row] }).success,
-      false,
-      `omitting images[].${drop} must be rejected`,
-    );
-  }
-});
-
-Deno.test("ProductSchema query_by_images: must be exactly the derived set", () => {
-  const images = [imageRow(IMG_A, IMG_A_CUT), imageRow(IMG_B)];
-  // walks `images` in order: each row's uuid, then its cutout when set
-  const derived = [IMG_A, IMG_A_CUT, IMG_B];
-
-  assertEquals(
-    ProductSchema.safeParse({ ...validProduct, images, query_by_images: derived }).success,
-    true,
-  );
-
-  // The case the invariant exists for: a bg-remove write that sets uuid_cutout
-  // and forgets to re-derive the mirror. The cutout would then be invisible to
-  // the orphan sweep's reference map.
-  assertEquals(
-    ProductSchema.safeParse({ ...validProduct, images, query_by_images: [IMG_A, IMG_B] }).success,
-    false,
-    "a mirror missing a cutout uuid must be rejected",
-  );
-
-  // Extra uuid — a delete that dropped the row but not the mirror entry.
-  assertEquals(
-    ProductSchema.safeParse({
-      ...validProduct,
-      images: [imageRow(IMG_A)],
-      query_by_images: [IMG_A, IMG_B],
-    }).success,
-    false,
-    "a mirror holding a uuid no image row carries must be rejected",
-  );
-
-  // Same uuids, different order — ACCEPTED. The mirror is an `array-contains`
-  // index and orders nothing; `images` is the sole authority on display order.
-  // Constraining the order here would reject an equally correct writer and
-  // imply the mirror meant something it doesn't.
-  assertEquals(
-    ProductSchema.safeParse({ ...validProduct, images, query_by_images: [IMG_B, IMG_A, IMG_A_CUT] })
-      .success,
-    true,
-    "the mirror's order is not meaningful and must not be constrained",
-  );
-
-  // A duplicate is still rejected — length is compared, so it cannot hide
-  // behind a matching set.
-  assertEquals(
-    ProductSchema.safeParse({
-      ...validProduct,
-      images,
-      query_by_images: [IMG_A, IMG_A, IMG_B, IMG_A_CUT],
-    }).success,
-    false,
-    "a duplicated uuid must be rejected",
-  );
-
-  // One side without the other is drift, not a half-doc: `validateBeforeWrite`
-  // validates the MERGED document, so a legitimate write always carries both.
-  assertEquals(
-    ProductSchema.safeParse({ ...validProduct, images }).success,
-    false,
-    "images without a mirror must be rejected",
-  );
-  assertEquals(
-    ProductSchema.safeParse({ ...validProduct, query_by_images: [IMG_A] }).success,
-    false,
-    "a mirror without images must be rejected",
-  );
-});
-
-Deno.test("deriveProductImageUuids: follows images order, cutout beside its original", () => {
-  assertEquals(deriveProductImageUuids(undefined), []);
-  assertEquals(deriveProductImageUuids([]), []);
-  assertEquals(deriveProductImageUuids([imageRow(IMG_A)]), [IMG_A]);
-  // Row order preserved, and each cutout sits next to the original it came from
-  // — so the mirror reads as the display array, even though nothing may rely on
-  // that (the refinement compares it as a multiset).
-  assertEquals(
-    deriveProductImageUuids([imageRow(IMG_A, IMG_A_CUT), imageRow(IMG_B)]),
-    [IMG_A, IMG_A_CUT, IMG_B],
-  );
+Deno.test("ProductSchema refuses the Uploadcare-era images and query_by_images", () => {
+  assertEquals(ProductSchema.safeParse({ ...validProduct, images: [] }).success, false);
+  assertEquals(ProductSchema.safeParse({ ...validProduct, query_by_images: [] }).success, false);
 });
 
 Deno.test("price.revenue_ledger_account is REQUIRED on the document and on BOTH inputs", () => {

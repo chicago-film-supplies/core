@@ -1317,8 +1317,6 @@ export {
   checkCatalogPrice,
   type ProductShipping,
   type ProductWebshop,
-  type ProductImage,
-  deriveProductImageUuids,
   // The cost model (serialized-subrent § 7a).
   COGS_TRIGGERS,
   CogsTriggerEnum,
@@ -1337,6 +1335,7 @@ export {
   WebshopProductSchema,
   type WebshopProduct,
   type WebshopProductComponent,
+  type WebshopProductImage,
   type WebshopPrice,
   type WebshopProductShipping,
 } from "./webshop-product.ts";
@@ -1826,14 +1825,14 @@ export {
   FilePathNode,
   FileRecipeSchema,
   FileSchema,
-  IMAGE_BACKGROUNDS,
   IMAGE_DIGITAL_SOURCE_TYPES,
+  IMAGE_FAILURE_CODES,
   IMAGE_DISPLAY_SOURCES,
   IMAGE_SOURCES,
   IMAGE_VIEWS,
-  ImageBackgroundEnum,
   ImageDigitalSourceTypeEnum,
   ImageDisplaySourceEnum,
+  ImageFailureCodeEnum,
   ImageSourceEnum,
   ImageViewEnum,
   isFileOutputKind,
@@ -1854,9 +1853,9 @@ export {
   type FileRecipeKind,
   type FileRootNode,
   type FileSelfNode,
-  type ImageBackground,
   type ImageDigitalSourceType,
   type ImageDisplaySource,
+  type ImageFailureCode,
   type ImageFocalPoint,
   type ImageRecipeCore,
   type ImageRequest,
@@ -2867,9 +2866,9 @@ export function coveringColumn(alias: string, fieldName: string): DisplayTableCo
  * contact's name — declares `text: true` (`typesense/types.ts`) and is searched
  * as well as filtered.
  *
- * What the coverage rule keeps out: `items.path` (a uuid chain),
+ * What the coverage rule keeps out: `items.path` (a uuid chain) and
  * `items.price.taxes.type` and its siblings (the `percent`/`flat`
- * discriminators — every order matches "percent"), and `images.alt`.
+ * discriminators — every order matches "percent").
  *
  * ⚠️ **api-cloudrun's `deriveQueryBy` (`api-cloudrun/src/lib/searchableCollections.ts`)
  * is a DIFFERENT rule on purpose**: every indexed string field, facets and uids

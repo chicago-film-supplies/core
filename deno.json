@@ -142,6 +142,7 @@
     "./utils/templates": "./src/utils/templates.ts",
     "./utils/template-lint": "./src/utils/template-lint.ts",
     "./utils/files": "./src/utils/files.ts",
+    "./utils/images": "./src/utils/images.ts",
     "./utils/fixture-pii": "./src/utils/fixture-pii.ts",
     "./utils/fixture-states": "./src/utils/fixture-states.ts",
     "./utils/citations": "./src/utils/citations.ts",

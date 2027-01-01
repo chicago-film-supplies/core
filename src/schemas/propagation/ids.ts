@@ -219,6 +219,10 @@ export type TransactionId =
   | "restore-file"
   | "request-file-purge"
   | "purge-file"
+  | "update-image"
+  | "process-image"
+  | "reorder-images"
+  | "copy-image"
   // recorded-actions.ts
   | "create-list"
   | "update-list"
@@ -684,4 +688,9 @@ export type RuleId =
   | "files:original-to-outputs"
   | "files:root-to-feed-permission"
   | "files:deleted-with-record"
+  | "files:image-to-product"
+  | "files:image-to-webshop"
+  | "files:source-to-copies"
+  | "files:outputs-to-copies"
+  | "files:copy-to-webshop"
   | "purge-file:delete-outputs";

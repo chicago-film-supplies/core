@@ -3,6 +3,8 @@
  */
 import { z } from "zod";
 import { FirestoreId } from "./_uid.ts";
+import { Sha256Hex } from "./file-key.ts";
+import { type ImageDisplaySource, ImageDisplaySourceEnum, type ImageView, ImageViewEnum } from "./file.ts";
 import { checkDatedRates, type DatedRate, DatedRateSchema } from "./price-formula.ts";
 import {
   ComponentTypeEnum,
@@ -53,6 +55,38 @@ const WebshopPriceSchema: z.ZodType<WebshopPrice> = z.strictObject({
   rates: z.array(DatedRateSchema).min(1).superRefine(checkDatedRates),
   replacement_cents: z.int().nullable().optional(),
   discountable: z.boolean(),
+});
+
+/**
+ * One photo as the webshop shows it: what the original says about the photo, and
+ * the bytes of its shown master. `webshopImages` (`utils/images.ts`) is its one
+ * author.
+ */
+export interface WebshopProductImage {
+  /** The original's `files` uid. */
+  uid: string;
+  /** The master's bytes, which `imageUrl` (`utils/images.ts`) turns into a URL at any size. */
+  sha256: string;
+  /** The master's own size. */
+  width: number;
+  height: number;
+  /** `null` when the master has no placeholder. */
+  thumbhash: string | null;
+  alt: string;
+  view: ImageView;
+  /** `original` keeps its background, so it is shown with no shadow. */
+  display_source: ImageDisplaySource;
+}
+
+const WebshopProductImageSchema: z.ZodType<WebshopProductImage> = z.strictObject({
+  uid: FirestoreId,
+  sha256: Sha256Hex,
+  width: z.int().min(1),
+  height: z.int().min(1),
+  thumbhash: z.string().min(1).max(100).nullable(),
+  alt: z.string().min(1).max(300).meta({ pii: "none" }),
+  view: ImageViewEnum,
+  display_source: ImageDisplaySourceEnum,
 });
 
 /** Shipping dimensions and hazard classification for a webshop product. */
@@ -132,6 +166,12 @@ export interface WebshopProduct {
   alternates: UidNameRefType[];
   components: WebshopProductComponent[];
   component_of: WebshopProductComponent[];
+  /**
+   * The photos ready to show, in the product's order. Absent or empty when there
+   * are none. Optional because none of the 268 stored documents carries it and
+   * none is backfilled (2026-12-31).
+   */
+  images?: WebshopProductImage[];
   tags?: UidNameRefType[];
   query_by_tags?: string[];
   query_by_components?: string[];
@@ -190,6 +230,7 @@ export const WebshopProductSchema: z.ZodType<WebshopProduct> = z.strictObject({
   alternates: z.array(UidNameRef).meta({ label: "Alternates" }),
   components: z.array(WebshopComponentSchema).meta({ label: "Components" }),
   component_of: z.array(WebshopComponentSchema).meta({ label: "Component Of" }),
+  images: z.array(WebshopProductImageSchema).optional(),
   tags: z.array(UidNameRef).optional().meta({ label: "Tags" }),
   query_by_tags: z.array(z.string()).optional(),
   query_by_components: z.array(z.string()).optional(),

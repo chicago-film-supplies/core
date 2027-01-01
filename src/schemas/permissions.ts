@@ -452,7 +452,11 @@ export const PERMISSIONS = [
   "devReplica.push",
   "email.send",
   "fileStorage.push",
+  // The service that cuts out and trims a photo.
+  "imageProcessing.push",
   "mail.process",
+  // The PUBLIC copies of product photos: publishing one, and taking it down.
+  "mediaStorage.push",
   "xero.push",
 ] as const;
 
@@ -600,7 +604,9 @@ export const MACHINE_PERMISSIONS: readonly [
   "devReplica.push",
   "email.send",
   "fileStorage.push",
+  "imageProcessing.push",
   "mail.process",
+  "mediaStorage.push",
   "xero.push",
 ] = [
   "activities.create",
@@ -627,7 +633,9 @@ export const MACHINE_PERMISSIONS: readonly [
   "devReplica.push",
   "email.send",
   "fileStorage.push",
+  "imageProcessing.push",
   "mail.process",
+  "mediaStorage.push",
   "xero.push",
 ] as const satisfies readonly Permission[];
 

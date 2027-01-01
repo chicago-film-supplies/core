@@ -26,7 +26,7 @@
  *   bytes, so that kind is not content-addressed.
  * - **A statement key carries no organization uid**, so a link to one does not
  *   reveal who it is for.
- * - **A public object is in another bucket**, behind `images.`; every private
+ * - **A public object is in another bucket**, behind `media.`; every private
  *   one is behind `files.` and opens only through a signed link.
  * - **Uuids and hashes are lowercase only.** R2 keys are case-sensitive and
  *   `z.uuid()` is not, so one file could otherwise have two keys.

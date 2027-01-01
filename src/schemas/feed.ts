@@ -348,6 +348,9 @@ export const FEED_ACTION_IDS: readonly [
   "delete-file",
   "restore-file",
   "request-file-purge",
+  "update-image",
+  "reorder-images",
+  "copy-image",
   "repair-records",
 ] = [
   "create-organization",
@@ -504,6 +507,9 @@ export const FEED_ACTION_IDS: readonly [
   "delete-file",
   "restore-file",
   "request-file-purge",
+  "update-image",
+  "reorder-images",
+  "copy-image",
   "repair-records",
 ];
 
@@ -711,6 +717,9 @@ export const FEED_ACTIONS: Readonly<Record<FeedAction, FeedActionDefinition>> = 
   "delete-file": { wording: "deleted a file", subject: null },
   "restore-file": { wording: "restored a file", subject: null },
   "request-file-purge": { wording: "deleted a file permanently", subject: null },
+  "update-image": { wording: "changed a photo", subject: null },
+  "reorder-images": { wording: "reordered a product's photos", subject: "products" },
+  "copy-image": { wording: "copied a photo from another product", subject: "products" },
   // Corrections by a script
   "repair-records": { wording: "corrected records", subject: null },
 };

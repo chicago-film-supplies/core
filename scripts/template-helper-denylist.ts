@@ -522,12 +522,6 @@ export const TEMPLATE_HELPER_DENYLIST: Record<string, string[]> = {
     // context holds a product.
     "normalizeAuthoredComponents",
     "sortComponentsZeroPricedFirst",
-    // Denormalization machinery for `products.query_by_images`, re-exported here
-    // from `schemas/product.ts` so writers have one import. Write-path only, and
-    // a template could never call it usefully: no render context holds a product
-    // (`template-context.ts` has no `product` — templates render orders,
-    // invoices and quotes).
-    "deriveProductImageUuids",
     // Supersession (serialized-subrent § 12): a report folds revenue under a
     // product's survivor, and the writer validates the link. Both take a
     // product lookup no render context holds — and a document keeps showing the
@@ -603,6 +597,7 @@ export const TEMPLATE_HELPER_DENYLIST: Record<string, string[]> = {
   // document it renders is the record the file hangs from.
   files: [
     "computeFilePath",
+    "copyDifferences",
     "customerMayReadFile",
     "fileCopySharedFields",
     "fileCustomerScope",
@@ -620,6 +615,14 @@ export const TEMPLATE_HELPER_DENYLIST: Record<string, string[]> = {
     "numberedFileUid",
     "parseNumberedFileUid",
     "rootAcceptsFile",
+  ],
+  // Product photos, for the manager and the webshop. No render context holds a
+  // product or its files.
+  images: [
+    "imageNeedsReview",
+    "imageUrl",
+    "shownMaster",
+    "webshopImages",
   ],
   // Who may read a feed entry is worked out when the API indexes it, for the
   // same reason as `access` above.

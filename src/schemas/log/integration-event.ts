@@ -38,6 +38,20 @@ export const INTEGRATION_EVENT_MSGS = [
   // the alert reads `overdue` as a state. The `_failed` twin is the sweep itself.
   "deleted_file_sweep",
   "deleted_file_sweep_failed",
+  // Product photos. `doc_id` is the original's file.
+  //
+  // `image_processing_failed` is a photo the image service will never process, with
+  // its refusal code in `reason`. `image_publish_failed` is a master that is gone for
+  // good. Both tasks answer 200, since a retry would fail the same way.
+  // `image_takedown_failed` is a takedown given up on: the photo is still PUBLIC.
+  "image_processed",
+  "image_processing_failed",
+  "image_publish_failed",
+  "image_takedown_failed",
+  // Photos whose processing task was lost (`stuck`). Emitted on EVERY run, zeros
+  // included: the alert reads it as a state. The `_failed` twin is the sweep itself.
+  "image_sweep",
+  "image_sweep_failed",
   "dmarc_report_ingest_failed",
   "dmarc_report_processor_run",
   "eventarc_duplicate_event",
@@ -450,7 +464,12 @@ export interface IntegrationEventLogRecord {
   uid_feed_entry?: string;
   /** `feed_entry_not_written` — the action that was not recorded. */
   feed_action?: string;
-  /** `feed_entry_sweep` — entries whose changes are still unrecorded an hour after the save. */
+  /** `image_processed` — how long the image service took. */
+  duration_ms?: number;
+  /**
+   * `feed_entry_sweep` — entries whose changes are still unrecorded an hour after the save.
+   * `image_sweep` — photos asked to be processed that have no result.
+   */
   stuck?: number;
   /** `dmarc_report_ingest_failed` — the Gmail message the report arrived on. */
   message_id?: string;

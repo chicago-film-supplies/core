@@ -427,61 +427,6 @@ export interface ProductWebshop {
   description?: string | null;
 }
 
-/**
- * One product photo. Array order is display order and `images[0]` is the
- * primary image — there is deliberately no `sort` or `is_primary` field, so
- * there is only one thing to disagree with.
- *
- * Row identity is `uuid`, the original upload. It never changes (background
- * removal is additive: it fills `uuid_cutout` and leaves the original intact),
- * so it is the value `DELETE|PATCH /products/{uid}/images/{image_id}` carries.
- * That is why this array member has no `crypto.randomUUID()` `uid` — the
- * convention exists for members with no natural key, and this one has one.
- *
- * Display rule everywhere: `img.uuid_cutout ?? img.uuid`.
- */
-export interface ProductImage {
-  /** The original upload — immutable row identity, never deleted while the row lives. */
-  uuid: string;
-  /** The transparent-PNG cutout. `null` until background removal has run. */
-  uuid_cutout: string | null;
-  /** Alt text for SEO + WCAG. Per-image by nature ("front view" vs "rear I/O panel"). */
-  alt: string | null;
-  /** Intrinsic width in px, captured client-side at upload — prevents layout shift (CLS). */
-  width: number | null;
-  /** Intrinsic height in px. A cutout has the same dimensions as its original. */
-  height: number | null;
-}
-
-/**
- * Derive `query_by_images` from `images` — each row's `uuid` followed by its
- * `uuid_cutout` when set, walking `images` in order.
- *
- * The single source of the denormalization, called by every writer. Defined here
- * rather than in `utils/products.ts` because the schema needs it and the import
- * direction is strictly utils → schemas; `@cfs/core/utils/products` re-exports
- * it, which is where writers should import from (same shape as `deriveName`).
- *
- * **Ordered, but not an ordering source.** The emitted array follows `images`
- * row order — it costs nothing (one pass either way) and a mirror that tracks
- * the display array is easier to eyeball in the console than an arbitrary one.
- * But `images` remains the sole authority on display order: this field exists
- * for Firestore `array-contains`, and the refinement below compares it as a
- * multiset, so a differently-ordered mirror holding the same uuids is still
- * valid. Nothing may read order back out of it.
- */
-export function deriveProductImageUuids(
-  images: readonly { uuid: string; uuid_cutout: string | null }[] | undefined,
-): string[] {
-  if (!images) return [];
-  const uuids: string[] = [];
-  for (const img of images) {
-    uuids.push(img.uuid);
-    if (img.uuid_cutout) uuids.push(img.uuid_cutout);
-  }
-  return uuids;
-}
-
 /** A product document in the products Firestore collection. */
 export interface Product {
   uid: string;
@@ -567,13 +512,18 @@ export interface Product {
   /** Server-derived denorm of the class name — never on input; renamed by cascade. */
   tax_class_name?: string | null;
   webshop: ProductWebshop;
-  images?: ProductImage[];
   /**
-   * Flat mirror of every uuid in `images` — originals and cutouts — existing
-   * solely to make Firestore `array-contains` possible. Carries no ordering
-   * meaning: `images` is the authority on display order.
+   * The product's photos: the uids of their original `files` records, in the order
+   * they show. The first is the primary image.
+   *
+   * ABSENT-ONLY, as {@link cogs}: absent means no photos, and removing the last one
+   * deletes the key. Only the photo routes write it, whole, so it is on neither
+   * product input. ⚠️ Never `FieldValue.arrayUnion`: validation strips a sentinel,
+   * and the checks below would not run.
+   *
+   * 0 of 665 prod products carry the key, 0 of 748 in dev (2026-12-31): it is new.
    */
-  query_by_images?: string[];
+  uid_images?: string[];
   xero_id: string | null;
   /**
    * The Xero Item `Code` of the Item that `xero_id` points at — i.e. the
@@ -955,33 +905,10 @@ export const ProductSchema: z.ZodType<Product> = z.strictObject({
     // requiring it needs a 24-doc backfill first. CLAUDE.md § "Is a field dead?".
     description: z.string().nullable().optional().meta({ column: true, label: "Description" }),
   }).meta({ label: "Webshop" }),
-  // Ordered display list; `images[0]` is the primary image. Every member field
-  // is required-but-nullable on purpose: `validateBeforeWrite` writes the RAW
-  // doc, so a schema `.default()` never materializes and a writer that omits a
-  // field would persist it as absent. Making them required forces the writer to
-  // be explicit. The annotation wraps the `.nullable()` (invoice.ts:315's form)
-  // — a tag on the outside of a `.nullable()` has silently gone unseen here.
-  // ⚠️ NOT DEAD, despite zero rows corpus-wide. 1 of 568 prod products carries
-  // the KEY (as `[]`), and the feature behind it ships end to end:
-  // `deriveQueryByImages` + the mirror refinement below, api-cloudrun's
-  // `services/productImages.ts` and its POST/PATCH/DELETE
-  // `/products/{uid}/images` routes, and manager's `ProductImages.tsx`.
-  // Nobody has uploaded a product photo yet — that is all the count means.
-  // Measured 2026-08-23; CLAUDE.md § "Is a field dead?".
-  images: z.array(z.strictObject({
-    uuid: z.string(),
-    uuid_cutout: z.string().nullable(),
-    alt: z.string().max(300).nullable(),
-    width: z.number().int().positive().nullable(),
-    height: z.number().int().positive().nullable(),
-  })).optional(),
-  // No `.default([])`, unlike its `query_by_*` siblings above. A default is
-  // applied during parse, so it would turn "writer omitted the mirror" into
-  // "writer sent an empty mirror" and the refinement below could no longer tell
-  // an untouched legacy doc from a drifted write.
-  // 0 of 568 prod products carry the KEY (2026-08-23) — one step deader-looking
-  // than `images` above, and dead for the same non-reason. Read that note.
-  query_by_images: z.array(z.string()).optional(),
+  // Absent-only — see the interface. `seed: false`: a create form must not seed `[]`.
+  uid_images: z.array(FirestoreId).min(1).refine((uids) => new Set(uids).size === uids.length, {
+    message: "a photo is listed once",
+  }).optional().meta({ seed: false }),
   xero_id: XeroId.nullable(),
   // Optional (not `.nullable()`-required) so the ~531 existing product docs
   // validate unchanged before the backfill lands.
@@ -1001,38 +928,6 @@ export const ProductSchema: z.ZodType<Product> = z.strictObject({
 ).refine(isUncountedIfReplacement, REPLACEMENT_STOCK_METHOD_ISSUE).refine(
   (p) => p.uid_superseded_by !== p.uid,
   { message: "a product cannot be superseded by itself", path: ["uid_superseded_by"] },
-).refine(
-  (p) => {
-    // Skip only when BOTH are absent — that is the ~531 pre-images product
-    // docs, which must keep validating unchanged. One side present without the
-    // other is precisely the drift this exists to reject, so it is compared
-    // (against `[]`), not waved through. `validateBeforeWrite` validates the
-    // merged doc, so a legitimate patch always presents both.
-    if (p.images === undefined && p.query_by_images === undefined) return true;
-    // Multiset comparison, NOT element-wise: `query_by_images` is an
-    // `array-contains` index and carries no ordering meaning — `images` is the
-    // sole authority on display order. Requiring a specific order here would
-    // reject a writer that emitted the same uuids in a different but equally
-    // correct arrangement, and would quietly imply the mirror ordered something.
-    // Length is compared too, so a duplicate cannot hide behind a matching set.
-    const derived = deriveProductImageUuids(p.images).sort();
-    const mirror = [...(p.query_by_images ?? [])].sort();
-    return mirror.length === derived.length && derived.every((uuid, i) => mirror[i] === uuid);
-  },
-  {
-    // `query_by_images` is a derived mirror, and a stale denorm has cost this
-    // codebase before (142 prod ledger denorms went stale because a cascade
-    // walked the forward array). This makes drift unrepresentable at the write
-    // boundary rather than auditable after the fact.
-    //
-    // Known gap, by construction: `validateBeforeWrite` strips FieldValue
-    // sentinels before parsing, so an `arrayUnion` write of `images` would slip
-    // past this. Every writer must build the full array — do not reintroduce a
-    // sentinel writer for `images` or `query_by_images`.
-    message:
-      "query_by_images must hold exactly the uuids in images — every image uuid plus every non-null cutout uuid, no more and no fewer. Order is not compared; images is the authority on display order",
-    path: ["query_by_images"],
-  },
 ).meta({
   title: "Product",
   collection: "products",

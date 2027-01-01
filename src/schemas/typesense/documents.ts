@@ -817,26 +817,7 @@ export interface ProductDocument {
   components?: ProductDocumentComponent[];
   component_of?: ProductDocumentComponent[];
   crms_stock_level_ids?: number[];
-  /**
-   * 🔴 **This was `string[]` while the config declared `object[]` — core#57's
-   * exact drift, found by the config→document arm in
-   * `tests/typesenseFieldCoverage.test.ts` (core#73).** The config was retyped
-   * from a flat uuid list to a nested object array (`schemas/typesense/products.ts`)
-   * and this hand-written type did not move, so every consumer was typed one
-   * level off. It survived because its population of readers is **zero** — the
-   * same reason core#57 survived, recorded in that test's own docblock.
-   *
-   * Typesense flattens these to `images.uuid = [...]` etc.; `width`/`height` are
-   * declared for a size ladder that reads a Firestore row and not a hit
-   * (manager#263). Nothing reads them today.
-   */
-  images?: Array<{
-    uuid?: string;
-    uuid_cutout?: string;
-    alt?: string;
-    width?: number;
-    height?: number;
-  }>;
+  uid_images?: string[];
   created_by?: TypesenseActorRef;
   updated_by?: TypesenseActorRef;
   updated_at: number;

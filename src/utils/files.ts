@@ -28,7 +28,7 @@ import {
 } from "../schemas/mod.ts";
 import { accessibleToOf, type ReaderScope } from "./access.ts";
 import { isSourceHashStale } from "./contentHash.ts";
-import { schemaPairFields, type SharedField } from "./shared-fields.ts";
+import { mergeSharedFields, schemaPairFields, type SharedField } from "./shared-fields.ts";
 
 export {
   FILE_RETENTION,
@@ -270,4 +270,12 @@ export function fileStatus(file: FileStatusInput, { outputs, live_source_hash }:
  */
 export function fileCopySharedFields(): readonly SharedField[] {
   return schemaPairFields("file → linked copy", FileSchema, FileSchema).doc;
+}
+
+/**
+ * The fields where a linked copy says something its source does not, sorted: what
+ * an operator changed on the kit's photo. `[]` when it follows in everything.
+ */
+export function copyDifferences(copy: FileDoc, source: FileDoc): string[] {
+  return mergeSharedFields(fileCopySharedFields(), source, source, copy).overridden;
 }

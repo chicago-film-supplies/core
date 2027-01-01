@@ -1074,6 +1074,8 @@ const updateProductTransaction: TransactionDefinition = {
     "update-product:name-to-tracking-categories",
     "update-product:name-to-out-of-service",
     "update-product:to-webshop",
+    // Listing a product builds its webshop document from nothing, photos included.
+    "files:image-to-webshop",
     "update-product:to-linked-twin",
     "update-product:linked-twin-to-webshop",
     "update-product:linked-twin-to-tracking-categories",

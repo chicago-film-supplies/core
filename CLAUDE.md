@@ -346,7 +346,8 @@ For the full Zod 4 API reference, read `.claude/zod-llms.txt` (auto-fetched from
   hangs from a business record by a self-inclusive `path` (root → original → output, mirrored as
   `collection:uid`), and its kind, status and staff permissions are COMPUTED, never stored.
   `src/schemas/_file-roots.ts` is the one table of what each root accepts and who reaches it;
-  `src/utils/files.ts` holds the authors (`computeFilePath`, `fileCustomerScope`). ⚠️ Every field
+  `src/utils/files.ts` holds the authors (`computeFilePath`, `fileCustomerScope`), and
+  `src/utils/images.ts` the photo sizes, URLs and the webshop's list (`webshopImages`). ⚠️ Every field
   needs a `propagate` tag: a kit's linked copy merges `files` against `files`
   (`fileCopySharedFields`), and an untagged field throws. ⚠️ The activity feed stamps every root's
   read permission, 29 of the 30 Firestore's `in` allows, so a second root on a NEW one breaks it.
@@ -1101,9 +1102,9 @@ any `.optional()` field is deleted from a document schema:
 **Measured 2026-08-23 — all 14 candidates a value census proposed for deletion failed
 one test or the other, and none was deleted.** Nine were key-present; the other five had
 live writers. The most dangerous was `products.images`/`query_by_images`: zero rows in
-568 products, and a complete three-repo feature behind it (core's `deriveQueryByImages`
-plus the mirror refinement, `api-cloudrun/src/services/productImages.ts` with three
-routes, manager's `ProductImages.tsx`).
+568 products, and a complete three-repo feature behind it at the time. (Both were
+removed later, with that feature: a product's photos are `files` records now, listed in
+`uid_images`.)
 
 ⭐ **Record the answer in the schema, next to the field.** The reason a census re-derives
 "dead" from the same numbers every time is that the previous answer lived only in a plan

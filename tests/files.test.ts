@@ -21,6 +21,7 @@ import { FileSettingsSchema, INITIAL_FILE_SHARE_DEFAULTS, UpdateFileSettingsInpu
 import { accessibleToOf, accessibleToValue, canAccess, isRowScoped, type ReaderScope } from "../src/utils/access.ts";
 import {
   computeFilePath,
+  copyDifferences,
   customerMayReadFile,
   FILE_RETENTION,
   fileCopySharedFields,
@@ -310,10 +311,13 @@ Deno.test("FileSchema: an image recipe names its pipeline, and a crop its cutout
 });
 
 Deno.test("FileSchema: only a failed output has no object, and only an output can fail", () => {
-  const failure = { at: mockTimestamp, error: "could not decode" };
+  const failure = { at: mockTimestamp, code: "undecodable" as const, error: "could not decode" };
   const evidence = uploadedPhoto(RECORD);
   legal(cutoutOf(evidence, { file: null, image: null, failure }), "a failed cutout");
   legal(cutoutOf(evidence, { failure }), "a failed re-run keeps the old object");
+  const { code: _code, ...uncoded } = failure;
+  refused({ ...cutoutOf(evidence), failure: uncoded }, "failure.code", "why it failed is stated");
+  refused({ ...cutoutOf(evidence), failure: { ...failure, code: "unknown" } }, "failure.code", "a code nobody knows");
   refused(cutoutOf(evidence, { file: null, image: null }), "file", "no object and no failure");
   refused(upload(RECORD, { failure }), "failure", "an upload is not made");
   refused(numbered("quote", 3, { file: null, failure }), "failure", "a quote that failed was never saved");
@@ -343,7 +347,7 @@ Deno.test("FileSchema: credit is required on an image CFS did not make", () => {
 
 Deno.test("FileSchema: an original states how it is shown, an output describes nothing", () => {
   const evidence = uploadedPhoto(RECORD);
-  for (const key of ["source", "background", "display_source", "requested"] as const) {
+  for (const key of ["source", "display_source", "requested"] as const) {
     refused(uploadedPhoto(RECORD, { image: photo({ [key]: null }) }), `image.${key}`, `original without ${key}`);
   }
   refused(cutoutOf(evidence, { image: outputImage({ alt: "A radio" }) }), "image.alt", "alt on an output");
@@ -538,7 +542,7 @@ Deno.test("fileCustomerScope: fails closed", () => {
   const fulfillment = record(fid("fulfil"));
   assertEquals(fileCustomerScope(cutoutOf(shot), fulfillment), null, "an unshared photo's cutout");
   assert(fileCustomerScope(cutoutOf(shot, { shared_with_customer: true }), fulfillment) !== null, "a shared one's");
-  const failure = { at: mockTimestamp, error: "no" };
+  const failure = { at: mockTimestamp, code: "no_subject" as const, error: "no" };
   assertEquals(fileCustomerScope(cutoutOf(shot, { shared_with_customer: true, failure }), fulfillment), null, "a failed one's");
 });
 
@@ -577,7 +581,7 @@ Deno.test("FileSchema: a scope is refused wherever the root, the share or the st
     "Own reads no invoice",
   );
   refused(numbered("quote", 3, { customer_scope: { ...scope, node: null } }), "customer_scope.node", "a scope for nobody");
-  const failure = { at: mockTimestamp, error: "no" };
+  const failure = { at: mockTimestamp, code: "no_subject" as const, error: "no" };
   const shot = uploadedPhoto(FULFILLMENT);
   const seen = { permission: "fulfillment.read" as const, node: NODE, all_nodes: [], contacts: [] };
   refused(cutoutOf(shot, { shared_with_customer: true, customer_scope: seen, failure }), "customer_scope", "failed");
@@ -719,7 +723,7 @@ Deno.test("fileStatus: processing until every requested output exists, then read
 
 Deno.test("fileStatus: a failure outranks what is still missing", () => {
   const asked = productPhoto({ image: photo({ requested: { remove_background: true, trim: true } }) });
-  const failed = cutoutOf(asked, { file: null, image: null, failure: { at: mockTimestamp, error: "no" } });
+  const failed = cutoutOf(asked, { file: null, image: null, failure: { at: mockTimestamp, code: "no_subject", error: "no" } });
   assertEquals(fileStatus(asked, { outputs: [failed] }), "failed");
   assertEquals(fileStatus(failed, { outputs: [] }), "failed", "and the output says so itself");
 });
@@ -748,7 +752,6 @@ Deno.test("fileCopySharedFields: exactly the fields a kit's copy follows", () =>
   assertEquals(follows, [
     "file",
     "image.alt",
-    "image.background",
     "image.credit",
     "image.digital_source_type",
     "image.display_source",
@@ -781,4 +784,12 @@ Deno.test("a linked copy: an untouched field follows, an edited one stays, and t
   // A copy whose dimensions were changed keeps the whole shot, bytes included.
   const resized: FileDoc = { ...copy, image: photo({ width: 10 }) };
   assertEquals(mergeSharedFields(fileCopySharedFields(), before, after, resized).merged.file, before.file);
+});
+
+Deno.test("copyDifferences: what the kit's photo says differently from its component's", () => {
+  const source = productPhoto();
+  const copy: FileDoc = { ...productPhoto({ uid_copied_from: source.uid, version: 7 }), uid: fid("copy") };
+  assertEquals(copyDifferences(copy, source), [], "its own identity is no difference");
+  const edited: FileDoc = { ...copy, image: photo({ alt: "The kit's own words", view: "detail" }) };
+  assertEquals(copyDifferences(edited, source), ["image.alt", "image.view"]);
 });

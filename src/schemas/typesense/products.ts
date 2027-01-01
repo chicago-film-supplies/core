@@ -3,11 +3,11 @@ import type { TypesenseCollectionConfig } from "./types.ts";
 /** Typesense collection config for products. */
 export const products: TypesenseCollectionConfig = {
   alias: "products",
-  version: 18,
+  version: 19,
   firestoreCollection: "products",
-  collectionName: "products_v18",
+  collectionName: "products_v19",
   schema: {
-    name: "products_v18",
+    name: "products_v19",
     enable_nested_fields: true,
     fields: [
       { name: "uid", type: "string", sort: true, facet: false },
@@ -117,49 +117,9 @@ export const products: TypesenseCollectionConfig = {
       { name: "component_of.price.revenue_ledger_account", type: "int32[]", facet: true, optional: true },
       { name: "component_of.price.discountable", type: "bool[]", facet: true, optional: true },
       { name: "crms_stock_level_ids", type: "int64[]", optional: true },
-      // `images` is declared as a nested object array, NOT as the flat
-      // `query_by_images` mirror that Firestore needs.
-      //
-      // That asymmetry is the whole reason `deleteQueryByFields` strips every
-      // `query_by_*` key on the way out: Firestore cannot query inside an object
-      // array, so it needs the denormalized mirror; Typesense CAN, so the mirror
-      // would be redundant duplication here. Declare the sub-fields and query
-      // them directly — same shape as `contacts.organizations.*`,
-      // `cards.sources.*`, `bookings.stores.*`.
-      //
-      // ⚠️ That strip is UNCONDITIONAL, so a `query_by_*` field declared here is
-      // dead on arrival — the key is deleted from every document on the way to
-      // the index, and an empty field is indistinguishable from an absent one in
-      // a search response. `query_by_components` and `query_by_component_of`
-      // were declared here (both `facet: true`) from March 2026 until 2026-08-09
-      // and never held a value; a prod product with 6 `components[]` entries
-      // returned neither. `isStrippedAtIndexTime` in `./types.ts` is the shared
-      // rule, and `tests/typesenseFieldCoverage.test.ts` fails on a new one.
-      //
-      // Every sub-field must be `optional`, and for the same reason as the note
-      // on `cards.sources.*`: a product with no images, or a fresh image row
-      // whose cutout/alt/dimensions are still null, would otherwise 400 the
-      // upsert. Verified against dev Typesense 2026-07-25 — a null sub-value in
-      // an optional field is dropped by Typesense rather than rejected, so a
-      // brand-new row indexes cleanly.
-      //
-      // Sub-field types are ARRAY types because the parent is `object[]`:
-      // Typesense flattens `images[].uuid` to `images.uuid = [...]`.
-      //
-      // Verified queryable: `filter_by=images.uuid:=<id>` and
-      // `images.uuid_cutout:=<id>` both resolve (the `array-contains`
-      // equivalent), and `query_by=images.alt` makes alt text full-text
-      // searchable — which the flat mirror could never have offered.
-      //
-      // `computeSchemaHash` sees the retype from the old `images: string[]` and
-      // forces a full reindex under a new collection version; Typesense cannot
-      // retype a field in place. The #352 fan-out cap applies.
-      { name: "images", type: "object[]", optional: true },
-      { name: "images.uuid", type: "string[]", facet: false, optional: true },
-      { name: "images.uuid_cutout", type: "string[]", facet: false, optional: true },
-      { name: "images.alt", type: "string[]", stem: true, optional: true },
-      { name: "images.width", type: "int32[]", optional: true },
-      { name: "images.height", type: "int32[]", optional: true },
+      // The photos' original `files` uids, in order. A client reads those records for
+      // the hits it shows, so no image field is indexed.
+      { name: "uid_images", type: "string[]", facet: false, optional: true },
       { name: "created_by", type: "object", optional: true },
       { name: "created_by.uid", type: "string", facet: true, optional: true },
       { name: "updated_by", type: "object", optional: true },

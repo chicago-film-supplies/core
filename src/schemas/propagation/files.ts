@@ -83,6 +83,21 @@ const DELETED_WITH_RECORD: EnforcementRef = {
   gates: true,
 };
 
+const WEBSHOP_IMAGES: EnforcementRef = {
+  kind: "test",
+  ref: "core/tests/images.test.ts::webshopImages: the product's order, each photo as its shown master",
+  clause:
+    "the list a product's photos give: its order, and nothing for a deleted photo or one with no master. Does NOT cover that a writer rebuilds it.",
+  gates: true,
+};
+
+const COPY_FIELDS: EnforcementRef = {
+  kind: "test",
+  ref: "core/tests/files.test.ts::a linked copy: an untouched field follows, an edited one stays, and the shot moves as one",
+  clause: "the merge a linked copy is brought up to date with. Does NOT cover that the API runs it.",
+  gates: true,
+};
+
 const fileRules: CollectionRule[] = [
   {
     id: "files:root-to-scope",
@@ -169,13 +184,97 @@ const fileRules: CollectionRule[] = [
     transaction: "purge-file",
     fields: [{ source: ["uid"], target: ["uid"], transform: "deleted with the original" }],
   },
+  {
+    id: "files:image-to-product",
+    source: "files",
+    target: "products",
+    mode: "co-write",
+    invariant:
+      "A product's `uid_images` holds the uid of every live original photo under it, once each, and nothing else. A new or restored photo goes to the end, a deleted one leaves, and the key goes with the last one. The array's order is the product's own, which only `reorder-images` changes. It is read and written whole in the transaction that adds, deletes or restores the photo, never with an array sentinel.",
+    fields: [{ source: ["uid"], target: ["uid_images"], transform: "added at the end, or removed" }],
+  },
+  {
+    id: "files:image-to-webshop",
+    // The order and the membership are the PRODUCT's `uid_images`; an endpoint names
+    // one collection, and every value shown is a file's.
+    source: "files",
+    target: "webshop-products",
+    mode: "co-write",
+    invariant:
+      "A listed product's webshop document carries its photos as `webshopImages` gives them, rebuilt whole and never patched: the product's order, each photo described by its original and sized by its shown master. A photo being processed again keeps its old master until the new one is stored. Fires only where the product is listed (`webshop.available`).",
+    enforced_by: [WEBSHOP_IMAGES],
+    fields: [
+      { source: ["uid"], target: ["images", "uid"], transform: "the original's, in the order of the product's `uid_images`" },
+      { source: ["file", "sha256"], target: ["images", "sha256"], transform: "the shown master's" },
+      { source: ["image", "width"], target: ["images", "width"], transform: "the shown master's" },
+      { source: ["image", "height"], target: ["images", "height"], transform: "the shown master's" },
+      { source: ["image", "thumbhash"], target: ["images", "thumbhash"], transform: "the shown master's" },
+      { source: ["image", "alt"], target: ["images", "alt"] },
+      { source: ["image", "view"], target: ["images", "view"] },
+      { source: ["image", "display_source"], target: ["images", "display_source"] },
+    ],
+  },
+  // The three below have a `trigger` and are steps of nothing, as
+  // `update-product:price-to-components` is (`./products.ts`): they run after the
+  // commit, from the database event, and as steps they would be expected on every
+  // edit of every photo.
+  {
+    id: "files:source-to-copies",
+    source: "files",
+    target: "files",
+    mode: "fan-out",
+    invariant:
+      "A kit's linked copy of a component's photo (`uid_copied_from`) takes each field its source changed, but only where the copy still holds the source's previous value. One an operator changed on the kit stays, and nothing marks it: `copyDifferences` works it out. The bytes, size and placeholder move together or not at all. ⚠️ It converges forward only: a copy that missed an edit reads as changed by hand from then on, until somebody takes the source's.",
+    enforced_by: [COPY_FIELDS],
+    trigger: "onUpdate:files — an original other files name in `uid_copied_from`, merged against the event's before-snapshot",
+    fields: [
+      { source: ["file"], target: ["file"], transform: "with the size and placeholder, as one" },
+      { source: ["image", "width"], target: ["image", "width"] },
+      { source: ["image", "height"], target: ["image", "height"] },
+      { source: ["image", "thumbhash"], target: ["image", "thumbhash"] },
+      { source: ["image", "alt"], target: ["image", "alt"] },
+      { source: ["image", "credit"], target: ["image", "credit"] },
+      { source: ["image", "source"], target: ["image", "source"] },
+      { source: ["image", "view"], target: ["image", "view"] },
+      { source: ["image", "focal_point"], target: ["image", "focal_point"] },
+      { source: ["image", "digital_source_type"], target: ["image", "digital_source_type"] },
+      { source: ["image", "display_source"], target: ["image", "display_source"] },
+      { source: ["image", "requested"], target: ["image", "requested"] },
+    ],
+  },
+  {
+    id: "files:outputs-to-copies",
+    source: "files",
+    target: "files",
+    mode: "fan-out",
+    invariant:
+      "A linked copy that still holds its source's bytes and asks for the same processing has the same images made from it: records of its own, hanging from the copy, naming the same stored objects. So nothing is processed twice. A copy that differs in either is left alone.",
+    trigger: "onWrite:files — an image output whose original other files name in `uid_copied_from`",
+    fields: [
+      { source: ["file"], target: ["file"], transform: "the same object" },
+      { source: ["recipe"], target: ["recipe"], transform: "a crop's `uid_cutout` is the COPY's cutout" },
+      { source: ["image"], target: ["image"] },
+      { source: ["failure"], target: ["failure"] },
+    ],
+  },
+  {
+    id: "files:copy-to-webshop",
+    source: "files",
+    target: "webshop-products",
+    mode: "fan-out",
+    invariant:
+      "When a linked copy follows its source, the webshop document of the copy's OWN product is rebuilt as `files:image-to-webshop` rebuilds it. Declared separately because it is a second write to another document, after the commit.",
+    enforced_by: [WEBSHOP_IMAGES],
+    trigger: "after files:source-to-copies or files:outputs-to-copies changed a copy whose product is listed",
+    fields: [{ source: ["uid"], target: ["images"], transform: "webshopImages, whole" }],
+  },
 ];
 
 const createFile: TransactionDefinition = {
   id: "create-file",
   description:
-    "Records an original: an upload once its bytes are in place, or a document CFS has just rendered. An output, made from an original by image processing, is not written here but by the transaction that processes it. A numbered document (a saved quote, statement or invoice PDF) reserves its number by being created at the uid that contains it. An upload takes its `shared_with_customer` from `settings/files` here and never again.",
-  steps: ["files:root-to-scope"],
+    "Records an original: an upload once its bytes are in place, or a document CFS has just rendered. An output, made from an original by image processing, is not written here but by the transaction that processes it. A numbered document (a saved quote, statement or invoice PDF) reserves its number by being created at the uid that contains it. An upload takes its `shared_with_customer` from `settings/files` here and never again. A product's photo joins its product, and reaches the webshop when `process-image` has made its master.",
+  steps: ["files:root-to-scope", "files:image-to-product"],
 };
 
 const shareFile: TransactionDefinition = {
@@ -201,13 +300,23 @@ const deleteFile: TransactionDefinition = {
   id: "delete-file",
   description:
     "Soft-deletes a file and the images made from it, which clears who among customers may read them. What happens next is its kind's retention rule (`FILE_RETENTION`): a file that is purged takes its `purge_at` here, at the end of its days to be restored.",
-  steps: ["files:root-to-scope", "files:original-to-outputs"],
+  steps: [
+    "files:root-to-scope",
+    "files:original-to-outputs",
+    "files:image-to-product",
+    "files:image-to-webshop",
+  ],
 };
 
 const restoreFile: TransactionDefinition = {
   id: "restore-file",
   description: "Undoes a soft delete and clears `purge_at`, working out who may read the file from its record as it is now.",
-  steps: ["files:root-to-scope", "files:original-to-outputs"],
+  steps: [
+    "files:root-to-scope",
+    "files:original-to-outputs",
+    "files:image-to-product",
+    "files:image-to-webshop",
+  ],
 };
 
 const requestFilePurge: TransactionDefinition = {
@@ -224,8 +333,35 @@ const purgeFile: TransactionDefinition = {
   steps: ["purge-file:delete-outputs"],
 };
 
+const updateImage: TransactionDefinition = {
+  id: "update-image",
+  description:
+    "Changes what a photo says or how it is shown, asks for it to be processed again, or makes a linked copy take its source's fields and images again. Only that last one writes outputs.",
+  steps: ["files:original-to-outputs", "files:image-to-webshop"],
+};
+
+const processImage: TransactionDefinition = {
+  id: "process-image",
+  description:
+    "Records the images made from a photo, or why none could be. The image service runs before it, outside any transaction, and a photo changed since the task was queued is left to the newer task.",
+  steps: ["files:original-to-outputs", "files:image-to-webshop"],
+};
+
+const reorderImages: TransactionDefinition = {
+  id: "reorder-images",
+  description: "Puts a product's photos in another order. The first is its primary image. It adds and removes none.",
+  steps: ["files:image-to-webshop"],
+};
+
+const copyImage: TransactionDefinition = {
+  id: "copy-image",
+  description:
+    "Gives a product a linked copy of another product's photo: a record of its own naming the same stored object, and one for each image made from the source, so it shows at once.",
+  steps: ["files:original-to-outputs", "files:image-to-product", "files:image-to-webshop"],
+};
+
 /** Everything `propagation/files.ts` contributes to the catalog. */
 export const files: PropagationModule = {
   rules: fileRules,
-  transactions: [createFile, shareFile, unshareFile, moveFile, deleteFile, restoreFile, requestFilePurge, purgeFile],
+  transactions: [createFile, shareFile, unshareFile, moveFile, deleteFile, restoreFile, requestFilePurge, purgeFile, updateImage, processImage, reorderImages, copyImage],
 };

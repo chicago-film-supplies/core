@@ -152,3 +152,25 @@ for (const arm of ["components", "component_of"] as const) {
     assertEquals(WebshopProductSchema.safeParse({ ...validWebshopProduct, [arm]: [component] }).success, true);
   });
 }
+
+Deno.test("WebshopProductSchema images: every key is stated, and nothing else is public", () => {
+  const image = {
+    uid: "testphoto00000000000",
+    sha256: "a".repeat(64),
+    width: 1800,
+    height: 1200,
+    thumbhash: null,
+    alt: "A radio in its charger",
+    view: "main",
+    display_source: "cutout",
+  };
+  const refusedAt = (row: Record<string, unknown>) =>
+    WebshopProductSchema.safeParse({ ...validWebshopProduct, images: [row] }).error?.issues.map((i) => i.path.join(".")) ?? [];
+  assertEquals(refusedAt(image), []);
+  for (const key of Object.keys(image)) {
+    const { [key]: _gone, ...rest } = Object.fromEntries(Object.entries(image));
+    assertEquals(refusedAt(rest), [`images.0.${key}`]);
+  }
+  assertEquals(refusedAt({ ...image, alt: "" }), ["images.0.alt"], "a public photo has alt text");
+  assertEquals(refusedAt({ ...image, credit: "Jane" }), ["images.0"], "a photographer's name is not projected");
+});
