@@ -146,6 +146,11 @@ export const INTEGRATION_EVENT_MSGS = [
   // both visible. No new fields — the alert groups on the reused ones.
   "component_graph_check",
   "component_graph_check_failed",
+  // The denorm-freshness watch (api-cloudrun#818): does every copied name,
+  // address and contact still match its source? The component-graph shape, with
+  // `invariant` the detector ROW, so one alert covers one row. No new fields.
+  "denorm_freshness_check",
+  "denorm_freshness_check_failed",
   // The access-copy watch (api-cloudrun's daily access-copy sweep, the
   // customer-access plan). The organization-tree shape exactly: one `warn` per
   // finding carrying `invariant` (copy wider than rows, copy narrower than
@@ -334,7 +339,8 @@ export interface IntegrationEventLogRecord {
   lag_ms?: number;
   // ── Scheduled-watch counters ─────────────────────────────────────
   // `il_tax_rate_check`, `tax_expiry_check`, `settlement_totals_sweep`,
-  // `stock_summary_sweep`, `organization_tree_check`, `component_graph_check`, `booking_drift_sweep`. Each emits on EVERY run
+  // `stock_summary_sweep`, `organization_tree_check`, `component_graph_check`, `denorm_freshness_check`,
+  // `booking_drift_sweep`. Each emits on EVERY run
   // including clean ones, so
   // these are the state an alert reads — not an event count.
   /** Cells / rows / ledgers examined this run. A `checked: 0` run is a finding. */
