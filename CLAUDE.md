@@ -90,6 +90,10 @@ The single shared CFS package, published to JSR as `@cfs/core`. Two namespaces w
   files. **Non-destructive by construction**: each generator takes `--stdout` and the task pipes that
   render into `diff -u` against the committed copy, so proving the file is current never writes it.
   Runs in `.githooks/pre-commit` and `.github/workflows/checks.yaml`.
+- `deno task test:pre-push` — runs real `git push`es through `.githooks/pre-push` against a throwaway
+  remote, with `deno` stubbed. The hook refuses at once, before the suite, a push git would refuse or
+  that has nothing to send. A forced push of a branch this clone has fetched still runs. Shell, not a
+  `deno test`, because the suite is `--allow-read` only. Runs in `.githooks/pre-push`.
 - `deno task docs:check` — the same non-destructive shape for `API.md` / `API.json` (core#98): it
   renders both and compares, with no `--allow-write`. Runs in `.github/workflows/checks.yaml` as the
   backstop for a `--no-verify` commit. ⚠️ **`.githooks/pre-commit` regenerates them from the

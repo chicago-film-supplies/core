@@ -1,6 +1,52 @@
 #!/bin/sh
 set -e
 
+# ── Is there anything to test? ──────────────────────────────────────────────
+#
+# Git runs this hook before it refuses a push, so without this a push that cannot
+# land pays for everything below first (the twin of api-cloudrun#1785). Git names
+# each ref on stdin, `<local ref> <local sha> <remote ref> <remote sha>`, and leaves
+# one out when the remote already has it, or when it will refuse it as behind and
+# this clone holds the remote's commit.
+#
+# ⚠️ A diverged ref whose remote commit IS in this clone reaches stdin only when the
+# push is forced, and rebased feature branches are force-pushed here. So the refusal
+# is "this clone lacks the remote's commit", never "not a fast-forward".
+_saw_ref=""
+_push_sha=""
+while read -r _lref _lsha _rref _rsha; do
+  [ -n "$_lref" ] || continue
+  _saw_ref=1
+  case "$_lsha" in *[!0]*) ;; *) continue ;; esac # all zeros: a branch deletion
+  _push_sha="$_lsha"
+  case "$_rsha" in
+  *[!0]*)
+    if ! git cat-file -e "${_rsha}^{commit}" 2>/dev/null; then
+      echo "✗ ${_rref} has commits this clone does not have, so git would refuse this push."
+      echo "  Nothing was run or pushed, and nothing is wrong with your change."
+      echo "      git fetch origin, then rebase and push again"
+      exit 1
+    fi
+    ;;
+  esac
+done
+# 🔴 Exit 1, never 0: a wrapper that swallowed stdin looks the same, and its push
+# would go out untested.
+if [ -z "$_saw_ref" ]; then
+  echo "✗ git gave this hook no refs, so there is nothing to test. Nothing was run or pushed."
+  echo "  Either the remote already has this commit, or the branch is behind it and git"
+  echo "  will refuse the push. Nothing is wrong with your change."
+  echo "      git fetch origin && git status -sb    # then rebase if it is behind"
+  exit 1
+fi
+if [ -z "$_push_sha" ]; then
+  echo "Branch deletion: nothing to test."
+  exit 0
+fi
+
+echo "pre-push: the hook's own test"
+deno task test:pre-push
+
 echo "pre-push: test"
 deno task test
 
