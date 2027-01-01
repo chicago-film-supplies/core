@@ -63,38 +63,39 @@ const parent = await Deno.makeTempDir({ prefix: "cfs-citations-ci-" });
 const lone = `${parent}/core`;
 await Deno.mkdir(lone);
 
-try {
+// Returns the exit code: `Deno.exit` would skip the `finally` and leave the copy behind.
+async function audit(): Promise<number> {
   const archive = `${parent}/core.tar`;
   const ar = await run("sh", ["-c", `git -C '${repoRoot}' archive HEAD > '${archive}'`]);
   if (ar.code !== 0) {
     console.error(`audit:citations:ci — could not archive HEAD\n${ar.out}`);
-    Deno.exit(1);
+    return 1;
   }
   const tar = await run("tar", ["-x", "-f", archive, "-C", lone]);
   if (tar.code !== 0) {
     console.error(`audit:citations:ci — could not extract the archive\n${tar.out}`);
-    Deno.exit(1);
+    return 1;
   }
 
   // Trap 2: HOME is inherited on purpose — the absent siblings are the reproduction.
-  const audit = await run("deno", ["task", "audit:citations"], lone);
-  const checked = audit.out.match(/(\d[\d,]*) citations checked/)?.[1];
+  const result = await run("deno", ["task", "audit:citations"], lone);
+  const checked = result.out.match(/(\d[\d,]*) citations checked/)?.[1];
 
-  if (audit.code === 0) {
+  if (result.code === 0) {
     // ⚠️ A count of zero is a broken runner, not a clean repo — the same fail-vacuous
     // rule the inbound audit and `lint:deployed-enums` follow.
     if (!checked || checked === "0") {
       console.error(
         `audit:citations:ci — the audit exited 0 but reported ${checked ?? "no"} citations.\n` +
-          "That is a broken runner, not a clean repo. Output:\n" + audit.out,
+          "That is a broken runner, not a clean repo. Output:\n" + result.out,
       );
-      Deno.exit(1);
+      return 1;
     }
     console.log(`pre-push: citations (CI scope) — ${checked} checked in a lone checkout, 0 broken`);
-    Deno.exit(0);
+    return 0;
   }
 
-  console.error(audit.out.trimEnd());
+  console.error(result.out.trimEnd());
   // ⚠️ **This message names NO example path, and that is not fastidiousness.** The
   // audit scans this repo's own sources, so a backticked path-shaped string HERE is a
   // citation it will then report — and a worked example of the very defect is, by
@@ -113,7 +114,13 @@ try {
       "      rather than restating it — otherwise the repair re-commits the defect. That\n" +
       "      has now happened three times in one day, once in this very message.\n",
   );
-  Deno.exit(2);
+  return 2;
+}
+
+let code = 1;
+try {
+  code = await audit();
 } finally {
   await Deno.remove(parent, { recursive: true }).catch(() => {});
 }
+Deno.exit(code);
