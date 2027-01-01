@@ -18,6 +18,8 @@ REAL_DENO="$(command -v deno)"
 # shellcheck disable=SC2046
 unset $(git rev-parse --local-env-vars)
 unset CFS_GATE_COMMIT_ACTIVE CFS_GATE_PUSH_ACTIVE CFS_GATE_HOOK_DIR
+# A landing's, whose gate runs this; and the session's, which the commit guard reads.
+unset CFS_LAND_TOKEN CFS_LAND_PRETEST CFS_MAIN_COMMIT CLAUDECODE
 
 TD="$(cd "$(mktemp -d)" && pwd -P)"
 trap 'rm -rf "$TD"' EXIT
@@ -234,6 +236,65 @@ eq "the library is missing ⇒ the commit is refused, nothing runs" "1 no" "$((E
 git branch -f z "$MINE"
 judged git push "$TD/remote" z
 eq "  …and so is the push" "1 no none" "$((EXIT > 0)) $RAN $(at z)"
+back_to "$BASE"
+
+echo "a push by hand respects cfs-land's lock"
+back_to "$BASE"
+remote_is
+git -C "$TD/remote" update-ref refs/heads/beta "$BASE"
+quick locked
+LOCKED="$(git rev-parse HEAD)"
+# fd 7 holds the lock the way a landing's fd 9 does: a new open of the file conflicts.
+exec 7>>.git/cfs-land.lock
+if command -v flock >/dev/null 2>&1; then flock -n 7; else lockf -s -t 0 7; fi
+printf 'theirs\npid 1\n' >.git/cfs-land.holder
+push "$TD/remote" HEAD:beta
+eq "lock held by another ⇒ refused, not tested" "1 no $BASE" "$EXIT $RAN $(at beta)"
+eq "  …naming cfs-land" "1" "$(grep -c 'cfs-land <sha>' "$TD/out")"
+export CFS_LAND_TOKEN=stale
+push "$TD/remote" HEAD:beta
+eq "  …and so is another landing's token" "1 no" "$EXIT $RAN"
+unset CFS_LAND_TOKEN
+push "$TD/remote" HEAD:unrelated
+eq "lock held, but the push is not to beta ⇒ tested, and it lands" "0 gate $LOCKED" "$EXIT $RAN $(at unrelated)"
+export CFS_LAND_PRETEST=1
+push "$TD/remote" HEAD:beta
+eq "CFS_LAND_PRETEST on a real push ⇒ refused" "1 no $BASE" "$EXIT $RAN $(at beta)"
+unset CFS_LAND_PRETEST
+export CFS_LAND_TOKEN=theirs
+push "$TD/remote" HEAD:beta
+eq "lock held by us ⇒ tested, and it lands" "0 gate $LOCKED" "$EXIT $RAN $(at beta)"
+unset CFS_LAND_TOKEN
+exec 7>&-
+rm -f .git/cfs-land.holder
+quick freed
+push "$TD/remote" HEAD:beta
+eq "lock free, its file left behind ⇒ tested, and it lands" "0 gate $(git rev-parse HEAD)" "$EXIT $RAN $(at beta)"
+rm -f .git/cfs-land.lock
+
+echo "the commit guard"
+back_to "$BASE"
+export CLAUDECODE=1
+echo y >g
+git add g
+judged git commit -qm g
+eq "code in the main checkout ⇒ refused, not checked" "1 no $BASE" "$EXIT $RAN $(git rev-parse HEAD)"
+export CFS_MAIN_COMMIT=1
+judged git commit -qm g
+unset CFS_MAIN_COMMIT
+eq "  …CFS_MAIN_COMMIT=1 ⇒ allowed" "0 gate" "$EXIT $RAN"
+echo doc >n.md
+git add n.md
+judged git commit -qm doc
+eq "markdown only ⇒ allowed" "0 gate" "$EXIT $RAN"
+git worktree add -q -b guard .claude/worktrees/guard
+cd .claude/worktrees/guard
+echo z >h
+git add h
+judged git commit -qm h
+eq "code in a linked worktree ⇒ allowed" "0 gate" "$EXIT $RAN"
+cd "$REPO"
+unset CLAUDECODE
 back_to "$BASE"
 
 eq "no gate worktree or lock is left behind" "" "$(ls "$TD/tmp")"

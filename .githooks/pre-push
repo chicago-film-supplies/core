@@ -76,9 +76,11 @@ fi
 _saw_ref=""
 _push_sha=""
 _refs=""
+_to_beta=""
 while read -r _lref _lsha _rref _rsha; do
   [ -n "$_lref" ] || continue
   _saw_ref=1
+  [ "$_rref" != refs/heads/beta ] || _to_beta=1
   _refs="$_refs$_lref $_lsha $_rref $_rsha
 "
   case "$_lsha" in *[!0]*) ;; *) continue ;; esac # all zeros: a branch deletion
@@ -114,6 +116,40 @@ fi
 if [ -z "$_push_sha" ]; then
   echo "Branch deletion: nothing to test."
   exit 0
+fi
+
+# ── One writer at a time: a push to beta by hand respects cfs-land's lock ───
+# `cfs-land` holds `<common dir>/cfs-land.lock` while it rebases and pushes, and hands
+# its push the token on the first line of `cfs-land.holder`. Without this the queue
+# covers only those who use it. `CFS_LAND_PRETEST` marks a run that pushes nothing,
+# with no arguments, and git always passes the remote's name.
+if [ -n "${CFS_LAND_PRETEST:-}" ]; then
+  if [ -n "${1:-}" ]; then
+    echo "✗ CFS_LAND_PRETEST is set, which is only for cfs-land's own run of this hook."
+    echo "  A real push with it would skip the lock check. Unset it and push again."
+    exit 1
+  fi
+elif [ -n "$_to_beta" ]; then
+  _common="$(git rev-parse --path-format=absolute --git-common-dir)"
+  _held=""
+  if [ -e "$_common/cfs-land.lock" ]; then
+    if command -v flock >/dev/null 2>&1; then
+      flock -n "$_common/cfs-land.lock" true || _held=1
+    else
+      _lock_st=0
+      lockf -s -n -k -t 0 "$_common/cfs-land.lock" true || _lock_st=$?
+      [ "$_lock_st" != 75 ] || _held=1
+    fi
+  fi
+  if [ -n "$_held" ] && { [ -z "${CFS_LAND_TOKEN:-}" ] ||
+    [ "$CFS_LAND_TOKEN" != "$(head -n 1 "$_common/cfs-land.holder" 2>/dev/null)" ]; }; then
+    echo "✗ A cfs-land landing holds the lock on beta, so this push would take the ref"
+    echo "  from under it. Nothing was run or pushed."
+    echo "      ~/cfs/.claude/hooks/cfs-land --status    # who holds it"
+    echo "      ~/cfs/.claude/hooks/cfs-land <sha>       # from a worktree: queues by itself"
+    echo "  Or push again once it is free. A held lock never justifies --no-verify."
+    exit 1
+  fi
 fi
 
 # ── Test that sha ───────────────────────────────────────────────────────────

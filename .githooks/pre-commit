@@ -66,6 +66,23 @@ fi
 # Unguarded on purpose: a missing library refuses the commit.
 . "$(dirname "$0")/lib/gate-subject.sh"
 
+# A Claude session commits code in a worktree, not in the main checkout, whose tree and
+# index several sessions share. `cfs-worktree` makes one and `cfs-land` lands it.
+# Markdown may be committed here, and `CFS_MAIN_COMMIT=1` allows one commit of anything
+# else. Before the checks, so the refusal costs nothing.
+if [ -n "${CLAUDECODE:-}" ] && [ "${CFS_MAIN_COMMIT:-}" != 1 ] &&
+  [ "$(git rev-parse --absolute-git-dir)" = "$(git rev-parse --path-format=absolute --git-common-dir)" ]; then
+  _staged="$(git diff --cached --name-only --no-renames)"
+  # Tested for emptiness, never `grep -qv`: the greps on a PATH disagree on its status.
+  _code="$(printf '%s\n' "$_staged" | grep -v '\.md$' | grep . || true)"
+  if [ -n "$_code" ]; then
+    echo "✗ A Claude session commits code in a worktree, not in the main checkout."
+    echo "      ~/cfs/.claude/hooks/cfs-worktree core <name>   # then commit there and cfs-land"
+    echo "  CFS_MAIN_COMMIT=1 allows this one commit. Nothing was committed."
+    exit 1
+  fi
+fi
+
 # `git write-tree` reads GIT_INDEX_FILE, which for a pathspec commit is git's temporary
 # index: exactly what this commit will contain, without a peer's staged files.
 SUBJECT_TREE="$(git write-tree)"
