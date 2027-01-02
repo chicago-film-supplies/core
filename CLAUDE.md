@@ -618,7 +618,7 @@ they were got right:
    `uid` and `path` carry no `column` meta and appear in no picker at all. A field with no
    annotation cannot move anything.
 2. **Ask whether any of them is DEFAULT-VISIBLE.** No `items.*` column is: all three
-   `displayDefaults.columns` are `number`, `organization.path`, `subject`, `status`
+   `displayDefaults.columns` are `number`, `counterparty.path`, `subject`, `status`
    (+ `reference` on invoices). So an `items[]` reorder reaches the column PICKER's ordering
    and nothing an operator sees without opting in — a far smaller cost than the rule above
    implies on its own.
