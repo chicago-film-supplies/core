@@ -53,8 +53,8 @@ export function componentAncestry(path: readonly string[]): string[] {
  *
  * A hash, not the raw joined chain, keeps {@link buildBookingId}'s output
  * bounded regardless of nesting depth — the same shape of choice as
- * `registerDocId`'s 20-hex-char SHA-256 truncation
- * (`api-cloudrun/src/services/templates/publishFromMerge.ts`, cited in
+ * `derivedDocId`'s 20-hex-char SHA-256 truncation
+ * (`api-cloudrun/src/lib/derivedId.ts`, cited in
  * `schemas/_uid.ts`), just shorter since this doesn't have to satisfy
  * `FirestoreId`'s exact 20-char form.
  */

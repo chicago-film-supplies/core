@@ -253,9 +253,10 @@ export interface StockLock {
    * `inventory-ledgers/{P}.quantity_held` bumps it too.
    *
    * The reason is the gate's arithmetic, not symmetry.
-   * `available = quantity_held − booked(w) − oos(w)` reads `quantity_held` as an
-   * input, and this counter exists so that *"everything I read is still true"* is
-   * one precondition. Leaving supply out makes that promise false in the one
+   * `available = (quantity_held − quantity_rented_in) − booked(w) − oos(w) + supply(w)`,
+   * where `supply(w)` is the least supply over the window, reads `quantity_held`,
+   * `quantity_rented_in` and `supply[]` as inputs, and this counter exists so that
+   * *"everything I read is still true"* is one precondition. Leaving supply out makes that promise false in the one
    * direction that oversells: a write-off or a loss landing between a claimer's
    * read and its write **lowers** `quantity_held` invisibly, so the claimer
    * commits against stock that no longer exists. (An increase is conservative —

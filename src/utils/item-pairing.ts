@@ -9,17 +9,16 @@
  *   `splitItem`, or a product appearing standalone and as a kit component. A
  *   uid-keyed pairing silently applies one row's answer to every row sharing its
  *   uid.
- * - **Not `path`.** A path is only as stable as the dividers above it, and
- *   divider uids are reused BY NAME (`reuseMemberUids`), so a group rename — or
- *   an operator dragging a line into another group — churns every descendant
- *   path while changing nothing about the lines themselves. That is precisely
- *   the api-cloudrun#897 defect this module exists to remove: two syncs asked
+ * - **Not `path`.** A path is only as stable as the dividers above it, so a
+ *   divider added, replaced or removed — or an operator dragging a line into
+ *   another group — churns every path below it while changing nothing about the
+ *   lines themselves. That is precisely the api-cloudrun#897 defect this module exists to remove: two syncs asked
  *   *"was this row on the previous order?"* with a raw path-string lookup, so a
  *   reparented line read as brand new and was projected fresh **beside the
  *   substitute that had replaced it**.
  * - **`(uid, k-th occurrence in document order)`** is what
- *   `api-cloudrun`'s `carryForwardRowField` (`api-cloudrun/src/lib/itemNesting.ts`) and
- *   `reuseMemberUids` already use, with `uid` in place of `name`. Position is
+ *   `api-cloudrun`'s `carryForwardRowField` (`api-cloudrun/src/lib/itemNesting.ts`)
+ *   falls back to, through {@link pairItemsAcrossRebuild}. Position is
  *   never the identity — only ever a tie-break among members already identical
  *   under one.
  * - **…within a component signature first.** {@link mapPathsAcrossRebuild}

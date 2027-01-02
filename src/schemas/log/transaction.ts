@@ -74,12 +74,11 @@ export interface TransactionLogRecord {
    * `CollectionReference` rather than a `DocumentReference`. A `getAll` is N point
    * reads and is correctly excluded.
    *
-   * The distinction is the one that decides whether concurrent peers can deadlock.
-   * Measured on cfs-dev-3100 2026-08-01: two transactions that both range-read a
-   * collection and both write INTO it hold shared range locks they must each upgrade to
-   * exclusive, and Firestore resolves that by BLOCKING to the 25s client deadline rather
-   * than aborting — so the retry machinery never engages. Two transactions that
-   * range-read a collection and write ELSEWHERE both commit in under 600ms.
+   * The distinction is the one that decides whether concurrent peers contend.
+   * Two transactions that both range-read a collection and both write INTO it cannot
+   * both commit: Firestore aborts the loser, and api-cloudrun's transaction wrapper
+   * retries it, within a 15s deadline. Two transactions that range-read a collection
+   * and write ELSEWHERE both commit.
    *
    * Derived at the read site, deliberately NOT from `read_paths`: that field caps at 20
    * entries and folds repeats, so a counter derived from it would silently stop
@@ -89,7 +88,7 @@ export interface TransactionLogRecord {
   range_reads?: Record<string, number>;
   /**
    * Collections this transaction both RANGE-READ and WROTE — `keys(range_reads) ∩
-   * keys(target_counts)`, and the deadlock-class signature above, named.
+   * keys(target_counts)`, and the contention signature above, named.
    *
    * Non-empty escalates the record to `warn`. The read-side sibling of
    * `WARN_BYTES`/`WARN_WRITES`, and the durable one: a volume threshold has to be
@@ -99,7 +98,7 @@ export interface TransactionLogRecord {
    * abort always carries `write_count: 0` and so never reports the field; measured false
    * on prod `cfs-3100` (2026-08-11, 30d): 19 aborted records carry `contended_ranges`, at
    * `write_count: 2`. An abort that names its overlap is the strongest signal the field
-   * produces — it identifies what blocked the transaction, not merely what could.
+   * produces — it identifies what the transaction lost to, not merely what could.
    *
    * It is still a property of the CODE rather than of the traffic, so a successful run of
    * the same path reports the same overlap. Do not read a *quiet* path as a safe one: a

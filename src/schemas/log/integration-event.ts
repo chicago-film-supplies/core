@@ -345,7 +345,11 @@ export interface IntegrationEventLogRecord {
   // these are the state an alert reads — not an event count.
   /** Cells / rows / ledgers examined this run. A `checked: 0` run is a finding. */
   checked?: number;
-  /** `il_tax_rate_check` — cells whose published rate disagrees with the catalog. */
+  /**
+   * `il_tax_rate_check` — cells whose published rate disagrees with the catalog.
+   * `booking_drift_sweep` — orders and purchases whose status, roll-up, custody
+   * document's status or cards are not what their bookings say.
+   */
   divergent?: number;
   /** `il_tax_rate_check` — cells whose change has not taken effect yet. */
   pending?: number;

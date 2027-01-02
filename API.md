@@ -12326,8 +12326,8 @@ interface OutOfServiceEntryType {
 
 | population | shape | minted by |
 |---|---|---|
-| a LOSS event | {@link MovementId} | `api-cloudrun/src/services/bookings.ts` — the record IS its `mark_lost` / `mark_damaged` movement, seen from the inventory side, so it takes that movement's id AND its number |
-| anything else | {@link FirestoreId} | `POST /out-of-service` (an operator taking units out of service for cleaning or maintenance — no movement, so nothing to derive from), plus every record written before api-cloudrun#1094 |
+| every new record | {@link MovementId} | the movement that puts its units out of service, whose id it takes: a loss or damage mark, a flag or send-away from `POST /out-of-service`, or the flag of a record split from another. A record not yet in effect takes the id of the movement that will |
+| a record written before api-cloudrun#1094 | {@link FirestoreId} | nothing now: it keeps its auto-id |
 
 ⭐ **Why this is a new id ROLE and not a bent derivation.** The module note
 above says to bend the derivation rather than the schema, and its reasoning is
@@ -12347,9 +12347,8 @@ gives you the other, and do not "resolve" a record by fetching
 `transactions/{uid}` — the record's own fields are authoritative for the
 record.
 
-🔴 **A loss record is therefore addressable by derivation and a manual one is
-not**, so `out-of-service` has no single "find the record for X" rule. Query
-`query_by_sources` for that, exactly as before.
+🔴 **An older record has no movement id to derive**, so `out-of-service` has no
+single "find the record for X" rule. Query `query_by_sources` for that.
 
 ```ts
 const OutOfServiceId: z.ZodType<string>;
@@ -25736,8 +25735,8 @@ interface OutOfServiceEntryType {
 
 | population | shape | minted by |
 |---|---|---|
-| a LOSS event | {@link MovementId} | `api-cloudrun/src/services/bookings.ts` — the record IS its `mark_lost` / `mark_damaged` movement, seen from the inventory side, so it takes that movement's id AND its number |
-| anything else | {@link FirestoreId} | `POST /out-of-service` (an operator taking units out of service for cleaning or maintenance — no movement, so nothing to derive from), plus every record written before api-cloudrun#1094 |
+| every new record | {@link MovementId} | the movement that puts its units out of service, whose id it takes: a loss or damage mark, a flag or send-away from `POST /out-of-service`, or the flag of a record split from another. A record not yet in effect takes the id of the movement that will |
+| a record written before api-cloudrun#1094 | {@link FirestoreId} | nothing now: it keeps its auto-id |
 
 ⭐ **Why this is a new id ROLE and not a bent derivation.** The module note
 above says to bend the derivation rather than the schema, and its reasoning is
@@ -25757,9 +25756,8 @@ gives you the other, and do not "resolve" a record by fetching
 `transactions/{uid}` — the record's own fields are authoritative for the
 record.
 
-🔴 **A loss record is therefore addressable by derivation and a manual one is
-not**, so `out-of-service` has no single "find the record for X" rule. Query
-`query_by_sources` for that, exactly as before.
+🔴 **An older record has no movement id to derive**, so `out-of-service` has no
+single "find the record for X" rule. Query `query_by_sources` for that.
 
 ```ts
 const OutOfServiceId: z.ZodType<string>;
@@ -45873,8 +45871,8 @@ for a top-level occurrence (empty ancestry), matching
 
 A hash, not the raw joined chain, keeps {@link buildBookingId}'s output
 bounded regardless of nesting depth — the same shape of choice as
-`registerDocId`'s 20-hex-char SHA-256 truncation
-(`api-cloudrun/src/services/templates/publishFromMerge.ts`, cited in
+`derivedDocId`'s 20-hex-char SHA-256 truncation
+(`api-cloudrun/src/lib/derivedId.ts`, cited in
 `schemas/_uid.ts`), just shorter since this doesn't have to satisfy
 `FirestoreId`'s exact 20-char form.
 
@@ -55695,17 +55693,16 @@ the ONE pairing, asked across two rebuilds by two repos.
   `splitItem`, or a product appearing standalone and as a kit component. A
   uid-keyed pairing silently applies one row's answer to every row sharing its
   uid.
-- **Not `path`.** A path is only as stable as the dividers above it, and
-  divider uids are reused BY NAME (`reuseMemberUids`), so a group rename — or
-  an operator dragging a line into another group — churns every descendant
-  path while changing nothing about the lines themselves. That is precisely
-  the api-cloudrun#897 defect this module exists to remove: two syncs asked
+- **Not `path`.** A path is only as stable as the dividers above it, so a
+  divider added, replaced or removed — or an operator dragging a line into
+  another group — churns every path below it while changing nothing about the
+  lines themselves. That is precisely the api-cloudrun#897 defect this module exists to remove: two syncs asked
   *"was this row on the previous order?"* with a raw path-string lookup, so a
   reparented line read as brand new and was projected fresh **beside the
   substitute that had replaced it**.
 - **`(uid, k-th occurrence in document order)`** is what
-  `api-cloudrun`'s `carryForwardRowField` (`api-cloudrun/src/lib/itemNesting.ts`) and
-  `reuseMemberUids` already use, with `uid` in place of `name`. Position is
+  `api-cloudrun`'s `carryForwardRowField` (`api-cloudrun/src/lib/itemNesting.ts`)
+  falls back to, through {@link pairItemsAcrossRebuild}. Position is
   never the identity — only ever a tie-break among members already identical
   under one.
 - **…within a component signature first.** {@link mapPathsAcrossRebuild}

@@ -23,29 +23,24 @@
  * (polymorphic), divider-item `uid` (native `z.uuid()`), and third-party
  * UUIDs (`xero_id`).
  *
- * ## 🔴 One id is DERIVED and still shaped like an auto-id — nothing records it
+ * ## 🔴 Some ids are DERIVED and still shaped like an auto-id
  *
  * `BookingId`, `NumberedFileId` and `MovementId` are deterministic, and they announce
  * themselves *here*, because a composite has its own shape. **`templates` and
- * `template-components` do not**: since 2026-09-08 a family REGISTERED by a
- * template-PR merge takes 20 hex chars of SHA-256 over its `git_path`
- * (`registerDocId`, in `api-cloudrun/src/services/templates/publishFromMerge.ts`),
- * which satisfies `FirestoreId` exactly — so it is byte-indistinguishable from an
+ * `template-components` do not**: a family's id is 20 hex chars of SHA-256 over its
+ * kind and `git_path` (`templateFamilyId`, in `api-cloudrun/src/lib/derivedId.ts`),
+ * which satisfies `FirestoreId` exactly. So it is byte-indistinguishable from an
  * auto-id, the validator cannot tell, and neither can a reader looking at the
- * data. **That is precisely why it is written down, and this is the only place
- * that could carry it.**
+ * data. That module derives the ids of other collections the same way.
  *
- * It exists to make a duplicate unrepresentable: two concurrent merges
- * registering one `git_path` both resolve "no family" from a pre-write query, so
- * under auto-minted ids they had nothing to collide on and both creates
- * succeeded (api-cloudrun#639).
+ * It exists to make a duplicate unrepresentable: two concurrent registrations of
+ * one `git_path` both resolve "no family" from a query outside the write, so
+ * under auto-minted ids they have nothing to collide on and both creates
+ * succeed (api-cloudrun#639). A merge and the manager derive the same id.
  *
- * ⚠️ **Two things not to infer from it.** It is **not a lookup key** — every
- * family registered before that date has a real auto-id, so addressing one by
- * derivation 404s on a family that plainly exists, and the `git_path` query stays
- * the only way to FIND one. And it is **not uniform**: `createTemplateFamily`
- * (the manager-driven path) still auto-mints, so *"one `git_path`, one document"*
- * is not an invariant of the corpus.
+ * ⚠️ **It is not a lookup key.** An older family has an auto-id, or an id derived
+ * without its kind, so addressing one by derivation 404s on a family that plainly
+ * exists. The `git_path` query is the only way to FIND one.
  *
  * ⭐ The transferable rule: **when a deterministic id has to meet an id-shape
  * schema, bend the DERIVATION, not the schema.** The readable `gp-<git_path>`
@@ -304,8 +299,8 @@ export const MovementId: z.ZodType<string> = z.templateLiteral([
  *
  * | population | shape | minted by |
  * |---|---|---|
- * | a LOSS event | {@link MovementId} | `api-cloudrun/src/services/bookings.ts` — the record IS its `mark_lost` / `mark_damaged` movement, seen from the inventory side, so it takes that movement's id AND its number |
- * | anything else | {@link FirestoreId} | `POST /out-of-service` (an operator taking units out of service for cleaning or maintenance — no movement, so nothing to derive from), plus every record written before api-cloudrun#1094 |
+ * | every new record | {@link MovementId} | the movement that puts its units out of service, whose id it takes: a loss or damage mark, a flag or send-away from `POST /out-of-service`, or the flag of a record split from another. A record not yet in effect takes the id of the movement that will |
+ * | a record written before api-cloudrun#1094 | {@link FirestoreId} | nothing now: it keeps its auto-id |
  *
  * ⭐ **Why this is a new id ROLE and not a bent derivation.** The module note
  * above says to bend the derivation rather than the schema, and its reasoning is
@@ -325,9 +320,8 @@ export const MovementId: z.ZodType<string> = z.templateLiteral([
  * `transactions/{uid}` — the record's own fields are authoritative for the
  * record.
  *
- * 🔴 **A loss record is therefore addressable by derivation and a manual one is
- * not**, so `out-of-service` has no single "find the record for X" rule. Query
- * `query_by_sources` for that, exactly as before.
+ * 🔴 **An older record has no movement id to derive**, so `out-of-service` has no
+ * single "find the record for X" rule. Query `query_by_sources` for that.
  */
 export const OutOfServiceId: z.ZodType<string> = z.union([FirestoreId, MovementId]);
 
