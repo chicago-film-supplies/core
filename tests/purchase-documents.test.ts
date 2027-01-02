@@ -32,7 +32,7 @@ import { billingRowPart, chargeWindowContext, flatPayablePrice, lineRefusalLabel
 import type { PricingFormulas } from "../src/utils/price-formulas.ts";
 import type { TaxCatalog } from "../src/utils/tax-classes.ts";
 import { billProductLineInput, purchaseLineInput } from "./helpers/lines.ts";
-import { asCreditRows, hireDates, payableDocPrice, payablePrice, billDivider, purchaseDivider, purchasePair, payableLine, withPayableMoney } from "./helpers/payable.ts";
+import { asCreditRows, hireDates, payableDocPrice, payablePrice, billDivider, purchaseDivider, purchasePair, payableLine, withPayableMoney, supplierSnapshot } from "./helpers/payable.ts";
 import {
   computeDocumentDiffs,
   type DocumentDiffContext,
@@ -50,7 +50,6 @@ import { frozenCumulativeShareCents, frozenFlatShareCents } from "./helpers/froz
 import { applyDiscountTerms, lineUnitsCents, payableStoredMoney, statedLine as pseudoLine } from "../src/utils/price-formulas.ts";
 import { timeCreditMoney } from "../src/schemas/_line-money.ts";
 import {
-  buildSupplierSnapshot,
   emptyBookingBreakdown,
   type Purchase,
   type PurchaseBill,
@@ -185,7 +184,7 @@ function billDoc(number: number, items: PurchaseDocumentItem[], over: Partial<Pu
     subject: "",
     query_by_purchases: [PURCHASE],
     number_purchases: [1],
-    counterparty: buildSupplierSnapshot({ uid: "testsupp100000000000", name: "Vision" }),
+    counterparty: supplierSnapshot({ uid: "testsupp100000000000", name: "Vision" }),
     origin: "pushed",
     xero_document: "invoice",
     xero_id: null,
@@ -575,7 +574,7 @@ function purchaseDoc(items: PurchaseRow[]): Purchase {
     uid: PURCHASE,
     number: 1,
     status: "active",
-    counterparty: buildSupplierSnapshot({ uid: "testsupp100000000000", name: "Vision" }),
+    counterparty: supplierSnapshot({ uid: "testsupp100000000000", name: "Vision" }),
     uid_store: "teststore10000000000",
     date: jan(1),
     date_fs: mockTimestamp,
@@ -721,14 +720,30 @@ Deno.test("ruling 261: a bill follows its purchase's subject and supplier, and a
     return [out.changed, out.bill.subject, out.bill.counterparty.path[0].name, out.counterparty_kept];
   };
   const pushed = { xero_id: "8a1b2c3d-0000-4000-8000-000000000004" };
-  const other = { counterparty: buildSupplierSnapshot({ uid: "testsupp200000000000", name: "Other" }) };
+  const other = { counterparty: supplierSnapshot({ uid: "testsupp200000000000", name: "Other" }) };
   assertEquals(head({}, { subject: "Stage 4" }), [true, "Stage 4", "Vision", false]);
   assertEquals(head({ subject: "Mine" }, { subject: "Stage 4" }), [false, "Mine", "Vision", false], "an overridden subject stays");
   assertEquals(head({ status: "draft" }, other), [true, "", "Other", false]);
   assertEquals(head(pushed, other), [false, "", "Vision", true]);
   assertEquals(head(pushed, { ...other, subject: "Stage 4" }), [true, "Stage 4", "Vision", true], "the rest still follows");
   // The same supplier renamed is the same contact.
-  assertEquals(head(pushed, { counterparty: buildSupplierSnapshot({ uid: "testsupp100000000000", name: "Vision Inc" }) }), [true, "", "Vision Inc", false]);
+  assertEquals(head(pushed, { counterparty: supplierSnapshot({ uid: "testsupp100000000000", name: "Vision Inc" }) }), [true, "", "Vision Inc", false]);
+});
+
+Deno.test("a rename written to a purchase and not to its bill reads as an override, so both are written together", () => {
+  const item = buyLine();
+  const named = (name: string) => ({ counterparty: supplierSnapshot({ uid: "testsupp100000000000", name }) });
+  const other = { counterparty: supplierSnapshot({ uid: "testsupp200000000000", name: "Other" }) };
+  // The purchase was renamed, and is now re-addressed. A draft bill follows unless it reads as overridden.
+  const reAddressed = (bill: Partial<PurchaseBill>) => {
+    const [out] = syncPurchaseToBills({
+      prev: { ...purchaseDoc([item]), ...named("Vision Inc") }, next: { ...purchaseDoc([item]), ...other },
+      bills: [billDoc(1, [project(item, 10, 3)], { status: "draft", ...bill })], tax: TAX, time: { formulas: FORMULAS, holidays: [] },
+    });
+    return out.bill.counterparty.path[0].name;
+  };
+  assertEquals(reAddressed(named("Vision Inc")), "Other", "renamed together");
+  assertEquals(reAddressed(named("Vision")), "Vision", "left behind, it stops following");
 });
 
 Deno.test("ruling 264: a canceled purchase comes off a bill that bills others, and voids one that bills only it", () => {

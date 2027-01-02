@@ -345,6 +345,13 @@ For the full Zod 4 API reference, read `.claude/zod-llms.txt` (auto-fetched from
   rule, and `tests/org-path-holders.test.ts` refuses one and lists every holder. Root, parent and the
   composed name are read off `path` in `src/utils/organizations.ts`, so none can drift from it. Deep
   reference: `api-cloudrun/.claude/skills/organization-tree/SKILL.md`.
+  **A supplier is an organization too.** Two required booleans, `customer` and `supplier`, say what CFS
+  does with one: either, both or neither. They filter and rank pickers, and open nothing. A payable
+  document holds a `SupplierSnapshot`, the node's `uid` and `path` at any level, built only by
+  `buildSupplierSnapshot`; the customer's tax, billing address and Xero contact are on
+  `DocumentOrganizationSnapshot` alone. ⚠️ So a payable's `counterparty.uid` is a node a customer's role
+  may be held at: never read one under an `ORGANIZATION_PERMISSIONS` member
+  (`tests/suppliers-retired.test.ts`).
 - `src/schemas/file.ts` — every stored file, uploaded or generated, one `files` record each. It
   hangs from a business record by a self-inclusive `path` (root → original → output, mirrored as
   `collection:uid`), and its kind, status and staff permissions are COMPUTED, never stored.
@@ -353,7 +360,7 @@ For the full Zod 4 API reference, read `.claude/zod-llms.txt` (auto-fetched from
   `src/utils/images.ts` the photo sizes, URLs and the webshop's list (`webshopImages`). ⚠️ Every field
   needs a `propagate` tag: a kit's linked copy merges `files` against `files`
   (`fileCopySharedFields`), and an untagged field throws. ⚠️ The activity feed stamps every root's
-  read permission, 29 of the 30 Firestore's `in` allows, so a second root on a NEW one breaks it.
+  read permission, 28 of the 30 Firestore's `in` allows, so a third root on a NEW one breaks it.
 - `src/schemas/mod.ts` — the `@cfs/core/schemas` barrel. ⚠️ **It lists its exports
   EXPLICITLY**, so a new symbol in `schemas/common.ts` (or any other schema file) is NOT reachable as
   `@cfs/core/schemas` until you add it there by hand. This line used to read *"re-exports
@@ -475,8 +482,7 @@ document types — 47 declare `uid`, 11 do not**, and the 11 are deliberate, in 
 directions, and the enumeration under it was describing documents that no longer belong.** core#58's
 renames landed, so `sessions`, `webhook-events` and `mcp-oauth-authorize-requests` now declare `uid`
 and the child-document class is **empty** — `orders/{uid}/documents` was the gap it named and it is
-closed. Four of the six keys added since are `supplier`/`suppliers` and the `Supplier` type; the
-count is a census of a registry three repos write to, so **re-derive it, never adjust it** — the two
+closed. The count is a census of a registry three repos write to, so **re-derive it, never adjust it** — the two
 halves moved by different amounts and no arithmetic on the old numbers reaches the new ones.
 
 - **The doc id is a credential** — `email-verifications`,

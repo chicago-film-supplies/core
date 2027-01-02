@@ -101,6 +101,34 @@ const ORG_NAME_TO_INVOICES_CORPUS: EnforcementRef = {
 
 const ORG_NAME_TO_INVOICES: EnforcementRef[] = [ORG_NAME_TO_INVOICES_TEST, ORG_NAME_TO_INVOICES_CORPUS];
 
+/** Lands on the API's branch before the pin bump that carries this rule. */
+const ORG_NAME_TO_CREDIT_NOTES: EnforcementRef[] = [
+  {
+    kind: "test",
+    ref:
+      "api-cloudrun/tests/integration/organizations/organizations.test.ts::PUT - a rename reaches an open credit note, and not a spent or void one",
+    clause:
+      "after one rename, and after one move, an `issued` credit note carries the new chain and keeps its `billing_address`, `xero_id` and tax facts; an `applied` and a `void` one are not written; nothing is pushed to Xero for any of them.",
+    gates: true,
+  },
+  {
+    kind: "audit",
+    ref: "api-cloudrun/scripts/audit-denorm-freshness.ts",
+    clause:
+      "row `update-org:name-to-credit-notes` — `credit-notes.counterparty.path` against the organization's own chain, scoped to open notes by the cascade's own predicate.",
+    gates: true,
+  },
+];
+
+/**
+ * Which credits a rename reaches, on both sides: the one sentence both rules state.
+ *
+ * Neither side stores a `draft` (`checkCreditRole`), so the statuses that take an
+ * allocation are `issued` alone (`tests/propagation.test.ts` derives that).
+ */
+const OPEN_CREDIT =
+  "Open is a status that takes an allocation (`accepts_allocation`, `CREDIT_NOTE_STATUS_CONTRACTS`): `issued`, on both sides, partly used or not. An `applied` or `void` credit is finished and keeps its name.";
+
 /**
  * The order-derived pair (api-cloudrun#711, api-cloudrun#717).
  *
@@ -166,6 +194,27 @@ const ORG_TAX_AXES_TO_ORDERS: EnforcementRef = {
     "an org tax-AXES change (`jurisdiction_claim` / `tax_exempt`) RE-PRICING every non-terminal, un-invoiced order — not merely re-stamping the snapshot. Unlike its five siblings this cascade moves money, so the assertion is on `items[].price.taxes` and `totals`, not on a copied string. Its corpus detector is a DIFFERENT one from theirs and stays so: `api-cloudrun/scripts/audit-order-tax-snapshot.ts` walks both directions (snapshot vs live org, and stored taxes vs recomputed), which is a re-COMPUTATION rather than a string comparison.",
   gates: true,
 };
+
+/** Lands on the API's branch before the pin bump that carries these rules. */
+const ORG_NAME_TO_PAYABLES_TEST: EnforcementRef = {
+  kind: "test",
+  ref:
+    "api-cloudrun/tests/integration/organizations/organizations.test.ts::PUT - a rename reaches an open purchase, its receipt, its bills and its return card together",
+  clause:
+    "after one rename, an open purchase, its receipt, its unsettled bill, its open supplier credit and its return card all carry the new chain, none reads as an override on the next purchase edit, and a finished purchase, a settled bill, a spent credit and a stock movement keep the old one.",
+  gates: true,
+};
+
+/** The corpus half. */
+const ORG_NAME_TO_PAYABLES_CORPUS: EnforcementRef = {
+  kind: "audit",
+  ref: "api-cloudrun/scripts/audit-denorm-freshness.ts",
+  clause:
+    "one row per payable collection: `counterparty.path` against the organization's own chain, scoped to open documents by the cascade's own predicates.",
+  gates: true,
+};
+
+const ORG_NAME_TO_PAYABLES: EnforcementRef[] = [ORG_NAME_TO_PAYABLES_TEST, ORG_NAME_TO_PAYABLES_CORPUS];
 
 const ORG_NODE_TO_TREE: EnforcementRef = {
   kind: "test",
@@ -338,6 +387,20 @@ const updateOrganizationRules: CollectionRule[] = [
     ],
   },
   {
+    id: "update-org:name-to-credit-notes",
+    source: "organizations",
+    target: "credit-notes",
+    mode: "fan-out",
+    invariant:
+      `An open credit note names its customer by the organization's current chain, as an open supplier credit does (\`update-org:name-to-purchase-credits\`). ${OPEN_CREDIT} The chain alone moves: the note's billing address, tax facts and Xero contact stay as they were copied from its invoice, and so may its name differ from a settled invoice's. Nothing is pushed: Xero is sent the contact, which the rename reaches by its own push.`,
+    enforced_by: ORG_NAME_TO_CREDIT_NOTES,
+    transaction: "update-organization",
+    trigger: "name or re-parent change — targets open credit notes (`issued`)",
+    fields: [
+      { source: ["path"], target: ["counterparty", "path"] },
+    ],
+  },
+  {
     id: "update-org:name-to-bookings",
     source: "organizations",
     target: "bookings",
@@ -490,6 +553,74 @@ const updateOrganizationRules: CollectionRule[] = [
   },
 ];
 
+/**
+ * What every payable half of the rename says. A purchase, its receipt and its bills are
+ * compared as a whole on `counterparty` (an atom), so a copy left behind reads as an
+ * operator's override and stops following its purchase.
+ */
+const PAYABLE_RENAME_INVARIANT =
+  "🔴 A purchase, its receipt, its return card and every unsettled bill in its `query_by_bills` take the new chain in ONE transaction per purchase, and purchases that share a bill go together: each is compared with the purchase whole, so one written apart reads as an override until the next commit, and for good if that fails. A document addressed to another organization is left alone. A finished document, a unit's history, an out-of-service record, a cost rule and a stock movement keep the name they were written with, and the uid finds them. No bill is re-pushed: Xero is sent the contact, which the rename reaches by its own push, and a bill's hash reads `counterparty.uid` alone.";
+
+const payableNameRules: CollectionRule[] = [
+  {
+    id: "update-org:name-to-purchases",
+    source: "organizations",
+    target: "purchases",
+    mode: "fan-out",
+    invariant: `An open purchase names its supplier by the organization's current chain. ${PAYABLE_RENAME_INVARIANT}`,
+    enforced_by: ORG_NAME_TO_PAYABLES,
+    transaction: "update-organization",
+    trigger: "name or re-parent change — targets open purchases (not complete/canceled), the scope `update-org:name-to-orders` has",
+    fields: [{ source: ["path"], target: ["counterparty", "path"] }],
+  },
+  {
+    id: "update-org:name-to-purchase-receipts",
+    source: "organizations",
+    target: "purchase-receipts",
+    mode: "fan-out",
+    invariant: "A receipt's supplier is its own purchase's, written with it.",
+    enforced_by: ORG_NAME_TO_PAYABLES,
+    transaction: "update-organization",
+    trigger: "name or re-parent change — the one receipt of every rewritten purchase, by the purchase's uid",
+    fields: [{ source: ["path"], target: ["counterparty", "path"] }],
+  },
+  {
+    id: "update-org:name-to-purchase-bills",
+    source: "organizations",
+    target: "purchase-bills",
+    mode: "fan-out",
+    invariant:
+      "An unsettled bill names its supplier by the organization's current chain, as an unsettled invoice does. One of an open purchase is written in that purchase's transaction; one whose purchases are all finished is written alone, and then differs from them as an unsettled invoice differs from a finished order.",
+    enforced_by: ORG_NAME_TO_PAYABLES,
+    transaction: "update-organization",
+    trigger: "name or re-parent change — targets unsettled bills (`invoiceIsFrozen` is false)",
+    fields: [{ source: ["path"], target: ["counterparty", "path"] }],
+  },
+  {
+    id: "update-org:name-to-purchase-credits",
+    source: "organizations",
+    target: "purchase-credits",
+    mode: "fan-out",
+    invariant:
+      `An open supplier credit names its supplier by the organization's current chain, as an open credit note does (\`update-org:name-to-credit-notes\`). ${OPEN_CREDIT} Nothing merges a credit from its purchase, so it is written alone.`,
+    enforced_by: ORG_NAME_TO_PAYABLES,
+    transaction: "update-organization",
+    trigger: "name or re-parent change — targets open supplier credits (`issued`)",
+    fields: [{ source: ["path"], target: ["counterparty", "path"] }],
+  },
+  {
+    id: "update-org:name-to-return-cards",
+    source: "organizations",
+    target: "cards",
+    mode: "fan-out",
+    invariant: "A subrent's return card names the supplier its purchase names, written with it (`purchase-card:purchases-to-card`).",
+    enforced_by: [ORG_NAME_TO_PAYABLES_TEST],
+    transaction: "update-organization",
+    trigger: "name or re-parent change — the return card of every rewritten purchase that has one",
+    fields: [{ source: ["path"], target: ["purchases", "supplier", "path"] }],
+  },
+];
+
 const nameToDescendantsRule: CollectionRule = {
   id: "update-org:name-to-descendants",
   source: "organizations",
@@ -543,6 +674,7 @@ const reparentOrganizationTransaction: TransactionDefinition = {
     "update-org:name-to-descendants",
     "update-org:name-to-orders",
     "update-org:name-to-invoices",
+    "update-org:name-to-credit-notes",
     // ⚠️ **Added because they now FIRE, not to widen the declaration**
     // (api-cloudrun#789). A booking and a fulfillment copy their order's chain,
     // and `syncOrderDerivedOrganization`'s invariant is that a child holding its
@@ -553,6 +685,11 @@ const reparentOrganizationTransaction: TransactionDefinition = {
     "update-org:name-to-bookings",
     "update-org:name-to-fulfillments",
     "update-org:name-to-cards",
+    "update-org:name-to-purchases",
+    "update-org:name-to-purchase-receipts",
+    "update-org:name-to-purchase-bills",
+    "update-org:name-to-purchase-credits",
+    "update-org:name-to-return-cards",
     // ⚠️ **Added for the same reason, one tier later** (api-cloudrun#801). A move
     // changes which ancestors a node has, so a node that INHERITS its billing
     // address resolves to a different one afterwards — and its live orders and
@@ -599,7 +736,10 @@ const reparentOrganizationTransaction: TransactionDefinition = {
 // early `sweep-organization-active` did exactly that and `beta.429` withdrew it.
 
 const ACTIVITY_STAMP_INVARIANT =
-  "Every node in a document's `counterparty.path` (root, project, department) carries `activity_at = max(node.created_at, the latest meaningful activity on any order or invoice in its subtree)`, where one document's candidate is `max(event time, the order's latest destinations[].dates.collection_end)`. Stamped from Eventarc (`/eventarc/firestore`) with before and after in hand, so scripts and every write path are covered from one place. 🔴 **Meaningful only**: a create, a `status` change, an `items`/`dates` change on an order, a settlement or totals change on an invoice — never a cascade patch, and never `updated_at` (bulk migrations stamp it). ⚠️ **A narrow per-node update, only when the candidate exceeds the stored value by more than a day** (or the key is absent through the expand third) — no `version` or `updated_at` bump, never through `updateOrganization`, so a stamp fires no rename, Xero or tax cascade, and duplicate or out-of-order at-least-once deliveries do nothing. Bookings are deliberately NOT a source: allocation recomputes patch other orders' bookings.";
+  "Every node in a document's `counterparty.path` (root, project, department) carries `activity_at = max(node.created_at, the latest meaningful activity on any order, invoice, purchase or bill in its subtree)`, where one document's candidate is `max(event time, the order's or purchase's latest destinations[].dates.collection_end)`. Stamped from Eventarc (`/eventarc/firestore`) with before and after in hand, so scripts and every write path are covered from one place. 🔴 **Meaningful only**: a create, a `status` change, an `items`/`dates` change on an order or purchase, a settlement or totals change on an invoice or bill — never a cascade patch, and never `updated_at` (bulk migrations stamp it). ⚠️ **A narrow per-node update, only when the candidate exceeds the stored value by more than a day** (or the key is absent through the expand third) — no `version` or `updated_at` bump, never through `updateOrganization`, so a stamp fires no rename, Xero or tax cascade, and duplicate or out-of-order at-least-once deliveries do nothing. Bookings are deliberately NOT a source: allocation recomputes patch other orders' bookings.";
+
+const MARK_STAMP_INVARIANT =
+  " ⭐ **The same event sets the side's mark** (`SIDE_CONTRACTS[side].organization_mark`) on every node of the path that lacks it: an order or invoice sets `customer`, a purchase or bill sets `supplier`. It only ever sets one, whatever the day rule above says, and it is why a mark someone cleared a moment before the document landed comes back.";
 
 const organizationActivityStampRules: CollectionRule[] = [
   {
@@ -607,13 +747,14 @@ const organizationActivityStampRules: CollectionRule[] = [
     source: "orders",
     target: "organizations",
     mode: "fan-out",
-    invariant: ACTIVITY_STAMP_INVARIANT,
+    invariant: ACTIVITY_STAMP_INVARIANT + MARK_STAMP_INVARIANT,
     enforced_by: [ORG_ACTIVITY_STAMP_UNIT, ORG_ACTIVITY_SHAPE],
     transaction: "organization-activity-stamp",
     trigger: "onWrite:orders",
     fields: [
       { source: ["created_at"], target: ["activity_at"] },
       { source: ["destinations", "dates", "collection_end"], target: ["activity_at"] },
+      { source: [], target: ["customer"], transform: "true, where it is not already" },
     ],
   },
   {
@@ -621,12 +762,42 @@ const organizationActivityStampRules: CollectionRule[] = [
     source: "invoices",
     target: "organizations",
     mode: "fan-out",
-    invariant: ACTIVITY_STAMP_INVARIANT,
+    invariant: ACTIVITY_STAMP_INVARIANT + MARK_STAMP_INVARIANT,
     enforced_by: [ORG_ACTIVITY_STAMP_UNIT, ORG_ACTIVITY_SHAPE],
     transaction: "organization-activity-stamp",
     trigger: "onWrite:invoices",
     fields: [
       { source: ["created_at"], target: ["activity_at"] },
+      { source: [], target: ["customer"], transform: "true, where it is not already" },
+    ],
+  },
+  {
+    id: "stamp-org-activity:purchases-to-organizations",
+    source: "purchases",
+    target: "organizations",
+    mode: "fan-out",
+    invariant: ACTIVITY_STAMP_INVARIANT + MARK_STAMP_INVARIANT,
+    enforced_by: [ORG_ACTIVITY_STAMP_UNIT, ORG_ACTIVITY_SHAPE],
+    transaction: "organization-activity-stamp",
+    trigger: "onWrite:purchases",
+    fields: [
+      { source: ["created_at"], target: ["activity_at"] },
+      { source: ["destinations", "dates", "collection_end"], target: ["activity_at"] },
+      { source: [], target: ["supplier"], transform: "true, where it is not already" },
+    ],
+  },
+  {
+    id: "stamp-org-activity:purchase-bills-to-organizations",
+    source: "purchase-bills",
+    target: "organizations",
+    mode: "fan-out",
+    invariant: ACTIVITY_STAMP_INVARIANT + MARK_STAMP_INVARIANT,
+    enforced_by: [ORG_ACTIVITY_STAMP_UNIT, ORG_ACTIVITY_SHAPE],
+    transaction: "organization-activity-stamp",
+    trigger: "onWrite:purchase-bills",
+    fields: [
+      { source: ["created_at"], target: ["activity_at"] },
+      { source: [], target: ["supplier"], transform: "true, where it is not already" },
     ],
   },
 ];
@@ -634,25 +805,33 @@ const organizationActivityStampRules: CollectionRule[] = [
 const organizationActivityStampTransaction: TransactionDefinition = {
   id: "organization-activity-stamp",
   description:
-    "Stamps `activity_at` on every node of a written order's or invoice's organization chain (api-cloudrun#979). Its OWN transaction, never a borrowed `update-organization`: a stamp must not read as a rename. One of the two steps fires per event, keyed on the source collection.",
+    "Stamps `activity_at`, and the mark of the document's side, on every node of a written order's, invoice's, purchase's or bill's organization chain (api-cloudrun#979). Its OWN transaction, never a borrowed `update-organization`: a stamp must not read as a rename. One step fires per event, keyed on the source collection.",
   steps: [
     "stamp-org-activity:orders-to-organizations",
     "stamp-org-activity:invoices-to-organizations",
+    "stamp-org-activity:purchases-to-organizations",
+    "stamp-org-activity:purchase-bills-to-organizations",
   ],
 };
 
 const updateOrganizationTransaction: TransactionDefinition = {
   id: "update-organization",
   description:
-    "Updates an organization with name/billing/tax cascades to its subtree's live orders, invoices and their order-derived children. A contact edge stores the organization's uid alone, so a rename has nothing to carry to it; a membership change co-writes both sides of the edge. A contact created with it is refused if its email is already on another contact. Xero sync post-transaction.",
+    "Updates an organization with name/billing/tax cascades to its subtree's live orders, invoices and their order-derived children, and its name to its open credit notes, purchases, receipts, bills and supplier credits. Taking a mark off (`customer`, `supplier`) is refused while a document of that side names the organization, asked inside this transaction (`clearedOrganizationMarks`). A contact edge stores the organization's uid alone, so a rename has nothing to carry to it; a membership change co-writes both sides of the edge. A contact created with it is refused if its email is already on another contact. Xero sync post-transaction.",
   steps: [
     "update-org:name-to-orders",
     "update-org:billing-to-orders",
     "update-org:name-to-invoices",
+    "update-org:name-to-credit-notes",
     "update-org:billing-to-invoices",
     "update-org:name-to-bookings",
     "update-org:name-to-fulfillments",
     "update-org:name-to-cards",
+    "update-org:name-to-purchases",
+    "update-org:name-to-purchase-receipts",
+    "update-org:name-to-purchase-bills",
+    "update-org:name-to-purchase-credits",
+    "update-org:name-to-return-cards",
     "update-org:tax-axes-to-orders",
     "update-org:contacts-change",
     "update-org:name-to-descendants",
@@ -750,7 +929,7 @@ const MERGE_ENFORCEMENT: EnforcementRef[] = [
  * `ACTIVITY_STAMP_INVARIANT` pattern) — each rule appends only what is its own.
  */
 const MERGE_INVARIANT =
-  "A merge moves the references from the LOSER to the SURVIVOR and then deletes the loser, or keeps it as a tombstone. The survivor is the node an operator chose (`POST /organizations/{uid}/merge`), and it keeps its uid, `crms_id` and Xero contact. 🔴 **Money STAYS when moving it would cross Xero contacts**: a loser whose invoices, credit notes or settlements sit under a DIFFERENT contact (one it does not share with the survivor, and does have) keeps them — with the orders that have an invoice, and those orders' bookings, fulfillment and cards — untouched, so the merge writes nothing to Xero, and the loser is kept as a tombstone whose `merged_to` names the live head. The survivor's money readers widen through `merged_from`. The write-time guard still refuses (409) a money document that arrives after the merge decided to move money. ⚠️ **Repoints are compare-and-set, never a blind replace**: only the organization block, `version` and `updated_at` are patched, under an `updateTime` precondition, so a concurrent edit to the same document is kept. A loser that is deleted is deleted only when nothing references it any more, so a merge that stops part-way is resumed by re-sending the same request.";
+  "A merge moves the references from the LOSER to the SURVIVOR and then deletes the loser, or keeps it as a tombstone. The survivor is the node an operator chose (`POST /organizations/{uid}/merge`), and it keeps its uid, `crms_id` and Xero contact. 🔴 **Money STAYS when moving it would cross Xero contacts**: a loser whose invoices, credit notes, bills, supplier credits or settlements sit under a DIFFERENT contact (one it does not share with the survivor, and does have) keeps them — with the orders that have an invoice and the purchases that have a bill or a credit, and those documents' bookings, fulfillment, receipt and cards — untouched, so the merge writes nothing to Xero, and the loser is kept as a tombstone whose `merged_to` names the live head. The survivor's money readers widen through `merged_from`. The write-time guard still refuses (409) a money document that arrives after the merge decided to move money. ⚠️ **Repoints are compare-and-set, never a blind replace**: only the organization block, `version` and `updated_at` are patched, under an `updateTime` precondition, so a concurrent edit to the same document is kept. A loser that is deleted is deleted only when nothing references it any more, so a merge that stops part-way is resumed by re-sending the same request.";
 
 /** The four documents that carry the organization's CHAIN and nothing else of it. */
 function chainRepointRule(
@@ -773,6 +952,40 @@ function chainRepointRule(
     ],
   };
 }
+
+/** Lands on the API's branch before the pin bump that carries these rules. */
+const MERGE_PAYABLES: EnforcementRef = {
+  kind: "test",
+  ref: MERGE_MONEY + "::a supplier's purchases, receipts, bills and credits move together, or stay with its Xero contact",
+  clause:
+    "both decisions on the payable side: across two Xero contacts a loser holding only an unpaid bill is tombstoned and keeps its purchase, receipt, bill and credit; under one contact all four move with the payable settlements, units, out-of-service records, cost rules and return card, and no bill reads as an override or is re-pushed.",
+  gates: true,
+};
+
+/** Who the merge's payable documents were with: `uid` and the chain, and nothing of the customer's. */
+function supplierRepointRule(
+  id: RuleId,
+  target: "purchases" | "purchase-receipts" | "purchase-bills" | "purchase-credits" | "cards" | "out-of-service" | "units" | "products",
+  key: string[],
+  note: string,
+): CollectionRule {
+  return {
+    id,
+    source: "organizations",
+    target,
+    mode: "fan-out",
+    invariant: `${MERGE_INVARIANT} ${note}`,
+    enforced_by: [...MERGE_ENFORCEMENT, MERGE_PAYABLES],
+    transaction: "merge-organization",
+    fields: [
+      { source: ["uid"], target: [...key, "uid"] },
+      { source: ["path"], target: [...key, "path"] },
+    ],
+  };
+}
+
+const TOGETHER =
+  "A purchase, its receipt, its bills and its return card move in ONE transaction, with any purchase that shares a bill, because each is compared with the purchase whole.";
 
 /** The three billing documents that carry the full resolved snapshot. */
 function snapshotRepointRule(
@@ -814,21 +1027,63 @@ const mergeOrganizationRules: CollectionRule[] = [
       " A FROZEN invoice (`invoiceIsFrozen`: paid, part-paid, credited or void) keeps its own `billing_address`, the address it was settled under, and takes only the survivor's link and path (owner, 2026-12-12).",
   }),
   snapshotRepointRule("merge-org:loser-to-credit-notes", "credit-notes"),
+  supplierRepointRule("merge-org:loser-to-purchases", "purchases", ["counterparty"], TOGETHER),
+  supplierRepointRule("merge-org:loser-to-purchase-receipts", "purchase-receipts", ["counterparty"], TOGETHER),
+  supplierRepointRule(
+    "merge-org:loser-to-purchase-bills",
+    "purchase-bills",
+    ["counterparty"],
+    TOGETHER +
+      " Every bill moves, a settled one included: a bill states no address to keep. 🔴 Its Xero hash reads `counterparty.uid`, so the same write re-records `pushed_hash` where the two were in step: the contact is the same one, and Xero has nothing to learn.",
+  ),
+  supplierRepointRule("merge-org:loser-to-purchase-credits", "purchase-credits", ["counterparty"], "A supplier credit is money, as a bill is."),
   {
     id: "merge-org:loser-to-settlements",
     source: "organizations",
     target: "settlements",
     mode: "fan-out",
     invariant: MERGE_INVARIANT +
-      " A receivable settlement references its customer by uid alone, as `uid_counterparty` (ruling 136). It is repointed through the settlements writer, never by a second writer beside it, and only on rows whose refs are receivable: a supplier's uid is a different collection's.",
+      " A settlement references its customer or supplier by uid alone, as `uid_counterparty` (ruling 136). It is repointed through the settlements writer, never by a second writer beside it, on both sides' rows, each with the document it settles.",
     enforced_by: MERGE_ENFORCEMENT,
     transaction: "merge-organization",
-    fields: [{ source: ["uid"], target: ["uid_counterparty"], transform: "receivable rows only" }],
+    fields: [{ source: ["uid"], target: ["uid_counterparty"] }],
   },
   chainRepointRule("merge-org:loser-to-bookings", "bookings", "organization"),
   chainRepointRule("merge-org:loser-to-fulfillments", "fulfillments", "counterparty"),
   chainRepointRule("merge-org:loser-to-cards", "cards", "organization"),
   chainRepointRule("merge-org:loser-to-out-of-service", "out-of-service", "organization"),
+  supplierRepointRule("merge-org:loser-to-return-cards", "cards", ["purchases", "supplier"], TOGETHER),
+  supplierRepointRule(
+    "merge-org:loser-to-out-of-service-supplier",
+    "out-of-service",
+    ["supplier"],
+    "The `supplier` of an out-of-service record is a second reference beside its `organization`, and either may name the loser. One sourced to a purchase that stays with its money stays too.",
+  ),
+  supplierRepointRule(
+    "merge-org:loser-to-units",
+    "units",
+    ["serial_history", "supplier"],
+    "Every entry of a unit's history moves, closed ones included, because the OPEN entry says whose the unit is and is compared by uid with the purchase it goes back on. An entry of a purchase that stays with its money stays too.",
+  ),
+  supplierRepointRule(
+    "merge-org:loser-to-product-cost-rules",
+    "products",
+    ["cogs", "provider"],
+    "A cost rule is matched by its provider's uid, so one left on the loser would stop applying to the survivor's purchases.",
+  ),
+  {
+    id: "merge-org:marks-to-survivor",
+    source: "organizations",
+    target: "organizations",
+    mode: "co-write",
+    invariant: MERGE_INVARIANT + " The survivor keeps either mark: it is a customer or a supplier if it or the loser was.",
+    enforced_by: [MERGE_PAYABLES],
+    transaction: "merge-organization",
+    fields: [
+      { source: ["customer"], target: ["customer"], transform: "survivor or loser" },
+      { source: ["supplier"], target: ["supplier"], transform: "survivor or loser" },
+    ],
+  },
   {
     id: "merge-org:loser-to-contacts",
     source: "organizations",
@@ -939,11 +1194,20 @@ const mergeOrganizationTransaction: TransactionDefinition = {
     "merge-org:loser-to-orders",
     "merge-org:loser-to-invoices",
     "merge-org:loser-to-credit-notes",
+    "merge-org:loser-to-purchases",
+    "merge-org:loser-to-purchase-receipts",
+    "merge-org:loser-to-purchase-bills",
+    "merge-org:loser-to-purchase-credits",
     "merge-org:loser-to-settlements",
     "merge-org:loser-to-bookings",
     "merge-org:loser-to-fulfillments",
     "merge-org:loser-to-cards",
+    "merge-org:loser-to-return-cards",
     "merge-org:loser-to-out-of-service",
+    "merge-org:loser-to-out-of-service-supplier",
+    "merge-org:loser-to-units",
+    "merge-org:loser-to-product-cost-rules",
+    "merge-org:marks-to-survivor",
     "merge-org:loser-to-contacts",
     "merge-org:contacts-to-survivor",
     "merge-org:thread-comments-to-survivor",
@@ -968,6 +1232,7 @@ export const organizations: PropagationModule = {
   rules: [
     ...createOrganizationRules,
     ...updateOrganizationRules,
+    ...payableNameRules,
     nameToDescendantsRule,
     ...reparentRules,
     ...organizationActivityStampRules,

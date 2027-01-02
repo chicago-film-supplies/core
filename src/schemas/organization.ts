@@ -143,10 +143,10 @@ export interface Organization {
    * back for reshoots stays findable and pickable, and returns to the top the
    * moment its first new order stamps it.
    *
-   * `max(created_at, latest meaningful order/invoice activity in the subtree)`,
-   * where one document's candidate is `max(event time, the order's latest
-   * destinations[].dates.collection_end)` — so a
-   * rental still out keeps its whole chain on top until it returns.
+   * `max(created_at, latest meaningful activity on any order, invoice, purchase or
+   * bill in the subtree)`, where one document's candidate is `max(event time, the
+   * order's or purchase's latest destinations[].dates.collection_end)` — so a rental
+   * still out, or a subrent still held, keeps its whole chain on top until it returns.
    *
    * 🔴 **The only valid stored value is a Firestore `Timestamp`.** Never `null`,
    * never an ISO string: it is a machine instant like `created_at`, not a
@@ -315,6 +315,21 @@ export interface Organization {
    * two active contacts with one name.
    */
   individual: boolean;
+  /**
+   * CFS sells or rents to this organization. Filters and ranks the pickers; it never
+   * blocks a document.
+   *
+   * - Set on every node of the path by the first order or invoice that names it
+   *   (`stamp-org-activity:orders-to-organizations`), and by staff.
+   * - Independent of {@link supplier}: a company may be either, both or neither. Neither
+   *   is a real answer, since a new organization has traded nothing yet.
+   * - Staff may clear it only while nothing on its side names the organization:
+   *   `clearedOrganizationMarks` in `@cfs/core/utils/organizations` says what to look for.
+   * - ⚠️ It opens nothing: no permission and no role reads a mark.
+   */
+  customer: boolean;
+  /** CFS buys or rents from this organization. The payable twin of {@link customer}, by the same rules. */
+  supplier: boolean;
   /**
    * Required. `createOrganization` stamps `threadDoc.uid` in the same
    * transaction that writes the organization. **291 of 291 prod and 313 of 313
@@ -528,6 +543,8 @@ export const OrganizationSchema: z.ZodType<Organization> = z.strictObject({
   query_by_contacts: z.array(z.string()),
   query_by_roles: z.array(RoleId).meta({ pii: "none" }),
   individual: z.boolean().meta({ pii: "none", column: true, label: "Individual" }),
+  customer: z.boolean().meta({ pii: "none", column: true, label: "Customer" }),
+  supplier: z.boolean().meta({ pii: "none", column: true, label: "Supplier" }),
   uid_thread: ThreadId,
   version: z.int().min(0).default(0),
   created_by: ActorRef.meta({ column: true, label: "Created By" }),
@@ -604,6 +621,10 @@ export interface CreateOrganizationInputType {
   tax_exempt?: boolean;
   /** See {@link Organization.individual}; the writer states `?? false`. */
   individual?: boolean;
+  /** See {@link Organization.customer}; the writer states `?? false`. Creating one from an order sends `true`. */
+  customer?: boolean;
+  /** See {@link Organization.supplier}; the writer states `?? false`. Creating one from a purchase sends `true`. */
+  supplier?: boolean;
   billing_address: AddressType | null;
   contacts?: OrganizationContactType[];
   newContacts?: NewContactInputType[] | null;
@@ -621,6 +642,8 @@ export const CreateOrganizationInput: z.ZodType<CreateOrganizationInputType> = z
   jurisdiction_claim: JurisdictionEnum.nullable().optional(),
   tax_exempt: z.boolean().optional(),
   individual: z.boolean().optional(),
+  customer: z.boolean().optional(),
+  supplier: z.boolean().optional(),
   billing_address: Address,
   contacts: z.array(OrganizationContact).optional(),
   newContacts: z.array(NewContactInput).nullable().optional(),
@@ -658,6 +681,10 @@ export interface UpdateOrganizationInputType {
   tax_exempt?: boolean;
   /** See {@link Organization.individual}; absent keeps the stored value. */
   individual?: boolean;
+  /** See {@link Organization.customer}; absent keeps the stored value, and `false` may be refused. */
+  customer?: boolean;
+  /** See {@link Organization.supplier}; absent keeps the stored value, and `false` may be refused. */
+  supplier?: boolean;
   billing_address?: AddressType | null;
   contacts?: OrganizationContactType[];
   newContacts?: NewContactInputType[] | null;
@@ -676,6 +703,8 @@ export const UpdateOrganizationInput: z.ZodType<UpdateOrganizationInputType> = z
   jurisdiction_claim: JurisdictionEnum.nullable().optional(),
   tax_exempt: z.boolean().optional(),
   individual: z.boolean().optional(),
+  customer: z.boolean().optional(),
+  supplier: z.boolean().optional(),
   billing_address: Address.optional(),
   contacts: z.array(OrganizationContact).optional(),
   newContacts: z.array(NewContactInput).nullable().optional(),
@@ -683,6 +712,22 @@ export const UpdateOrganizationInput: z.ZodType<UpdateOrganizationInputType> = z
   phones: PhoneListInput.optional(),
   version: z.int().min(0),
 });
+
+/**
+ * The documents a merge moves or leaves that are the organization's own business, each a
+ * count in {@link OrganizationMergePreview}. Every one but an order, a purchase and a
+ * receipt is MONEY: a loser holding any is never empty.
+ */
+export type OrganizationMergeDocument =
+  | "orders"
+  | "invoices"
+  | "credit-notes"
+  | "purchases"
+  | "purchase-receipts"
+  | "purchase-bills"
+  | "purchase-credits"
+  /** Both sides' rows: a settlement names its counterparty whichever side it settles. */
+  | "settlements";
 
 /** What merging one organization into another moved — `POST /organizations/{uid}/merge`. */
 export interface OrganizationMergeResult {
@@ -726,14 +771,21 @@ export interface OrganizationMergePreview {
   survivor: OrganizationMergePreviewNode;
   /** The LOSER's level. */
   level: OrgLevel;
-  /** `tombstone`: the loser's money stays with it, under its own Xero contact. */
+  /** `tombstone`: the loser's money, of either side, stays with it under its own Xero contact. */
   mode: "move" | "tombstone";
   /** The loser would be kept: its money stays, or a merged-away child still hangs from it. */
   tombstoned: boolean;
   /** Documents that would move to the survivor. */
-  moves: { orders: number; invoices: number; "credit-notes": number; settlements: number; contacts: number };
-  /** Documents that would stay on the loser. All 0 unless `mode` is `tombstone`. */
-  stays: { orders: number; invoices: number; "credit-notes": number; settlements: number };
+  moves: Record<OrganizationMergeDocument | "contacts", number>;
+  /**
+   * Documents that would stay on the loser. All 0 unless `mode` is `tombstone`.
+   *
+   * An order or a purchase stays with its money: an order that has an invoice, and a
+   * purchase that has a bill or a supplier credit, with its receipt. Stock movements are
+   * counted nowhere, because a merge moves none: they are history, found through
+   * {@link Organization.merged_from}.
+   */
+  stays: Record<OrganizationMergeDocument, number>;
   /** Orders whose Xero quote would be pushed again. */
   quote_repushes: number;
   /**

@@ -192,12 +192,32 @@ export interface ActionSide {
    */
   issueNeedsPlacedLegs: boolean;
   /**
-   * The key two documents must share for credit to move between them: the Xero
-   * CONTACT on the receivable side (two departments under one contact share a
-   * ledger), the supplier on the payable side.
+   * What an issued document is kept under when its initiator is re-addressed
+   * (`mergeBillingHead`): the Xero CONTACT on the receivable side, whose snapshot
+   * carries it, and the organization on the payable side, whose snapshot does not.
+   * So a bill also stays put between two departments that share a contact.
+   *
+   * ⚠️ Not the credit rule, which reads {@link creditContacts}.
    */
   counterparty(doc: object): string | null;
+  /**
+   * The Xero contacts a credit and its target sit under. They must be one contact, on
+   * both sides: two departments of a company that share it may use each other's credit.
+   * An invoice and a credit note carry it; a bill and a supplier credit do not, so the
+   * target's {@link AllocationContacts} state both.
+   */
+  creditContacts(credit: object, target: object): AllocationContacts;
 }
+
+/** The Xero contact of a credit and of the document it would be used on, `null` where the organization has none. */
+export interface AllocationContacts {
+  credit: string | null;
+  billing: string | null;
+}
+
+const contactOn = (doc: object): string | null =>
+  (doc as { counterparty?: { xero_id?: string | null } }).counterparty?.xero_id ?? null;
+
 
 /** The two sides' action data. */
 export const ACTION_SIDES: Readonly<Record<Side, ActionSide>> = {
@@ -207,7 +227,8 @@ export const ACTION_SIDES: Readonly<Record<Side, ActionSide>> = {
     takesSettlement: () => true,
     trackingReachesXero: () => true,
     issueNeedsPlacedLegs: true,
-    counterparty: (doc) => (doc as { counterparty?: { xero_id?: string | null } }).counterparty?.xero_id ?? null,
+    counterparty: contactOn,
+    creditContacts: (credit, target) => ({ credit: contactOn(credit), billing: contactOn(target) }),
   },
   payable: {
     nouns: { initiator: "purchase", billing: "bill", credit: "supplier credit", counterparty: "supplier" },
@@ -216,6 +237,8 @@ export const ACTION_SIDES: Readonly<Record<Side, ActionSide>> = {
     trackingReachesXero: (doc) => (doc as { xero_document?: string }).xero_document === "invoice",
     issueNeedsPlacedLegs: false,
     counterparty: (doc) => (doc as { counterparty?: { uid: string } }).counterparty?.uid ?? null,
+    creditContacts: (_credit, target) =>
+      (target as { xero_contacts?: AllocationContacts }).xero_contacts ?? { credit: null, billing: null },
   },
 };
 
@@ -1151,13 +1174,14 @@ export function assertBillingAction<S extends Side>(
 /** A credit, per side, as the offers read it. */
 export interface CreditOfferDocuments {
   receivable: Pick<CreditNote, "uid" | "status" | "remaining_credit_cents"> & { counterparty: { xero_id: string | null } };
-  payable: Pick<PurchaseCredit, "uid" | "status" | "remaining_credit_cents" | "counterparty">;
+  payable: Pick<PurchaseCredit, "uid" | "status" | "remaining_credit_cents">;
 }
 
 /** A billing document a credit might be allocated to, per side. */
 export interface AllocationTargets {
   receivable: { status: InvoiceStatusType; totals: { amount_due_cents: number }; counterparty: { xero_id: string | null } };
-  payable: { status: InvoiceStatusType; totals: { amount_due_cents: number }; counterparty: { uid: string } } & Pick<PurchaseBill, "xero_document">;
+  /** `xero_contacts` is read from the two organizations: neither stored document carries one. */
+  payable: { status: InvoiceStatusType; totals: { amount_due_cents: number }; xero_contacts: AllocationContacts } & Pick<PurchaseBill, "xero_document">;
 }
 
 /**
@@ -1211,8 +1235,8 @@ function allocationRefusal<S extends Side>(side: S, credit: CreditOfferDocuments
       ? `the ${billing} has nothing due`
       : `${a(target.status)} ${billing} does not accept credit`;
   }
-  const key = data.counterparty(credit);
-  if (key === null || key !== data.counterparty(target)) return `the ${noun} and the ${billing} are not on the same counterparty`;
+  const contacts = data.creditContacts(credit, target);
+  if (contacts.credit === null || contacts.credit !== contacts.billing) return `the ${noun} and the ${billing} are not on the same counterparty`;
   return null;
 }
 
@@ -1228,7 +1252,7 @@ function refundRefusal(side: Side, credit: { status: string; remaining_credit_ce
  *
  * - `void_credit` — the status is voidable and no allocation or refund is live.
  * - `allocate_credit` — credit left; with a target, one that accepts credit,
- *   owes something and shares the counterparty. `max_cents` is the remaining
+ *   owes something and sits under the same Xero contact ({@link ActionSide.creditContacts}). `max_cents` is the remaining
  *   credit, capped by the target's due.
  * - `record_refund` — credit-level only (no target), credit left.
  * - `reverse_settlement` — one offer per reversible REFUND row

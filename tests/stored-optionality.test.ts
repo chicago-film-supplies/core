@@ -246,7 +246,7 @@ const NULLABLE_OPTIONAL: ReadonlyMap<string, Reason> = new Map([
   // that predate it, and then both tighten to required-nullable.
   // ── pending-removal — loosened so writers can stop before storage is purged.
   // ── refused — a written refusal sits beside the declaration, with its corpus
-  //    count. See `src/schemas/supplier.ts`.
+  //    count. See `Movement.supplier`, `src/schemas/transaction.ts`.
   ["transactions.supplier", "refused:no-writer-yet"],
   // ── structurally-absent — absence carries the meaning.
   // The destination tree's authoring-time jurisdiction SEED. It rode through the

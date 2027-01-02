@@ -56,6 +56,8 @@ const organizationFields = (overrides: Record<string, unknown>): Record<string, 
   query_by_contacts: [],
   query_by_roles: [],
   individual: false,
+  customer: true,
+  supplier: false,
   uid_thread: "testthread0000000000",
   activity_at: ts.created_at,
   created_by: actor,
@@ -555,4 +557,36 @@ Deno.test("invariant 15 — only a ROOT may be an individual", () => {
 Deno.test("individual is REQUIRED", () => {
   const { individual: _i, ...without } = validOrganization();
   assertIssueAt(without, "individual");
+});
+
+// ── the marks: customer, supplier, both or neither ───────────────────
+
+Deno.test("an organization is a customer, a supplier, both or neither, at every level", () => {
+  for (const build of [validOrganization, namedProject, directDepartment, validTreeOrganization]) {
+    for (const customer of [true, false]) {
+      for (const supplier of [true, false]) assertParses(build({ customer, supplier }));
+    }
+  }
+  // A person ordering for themselves may also be somebody CFS buys from.
+  assertParses(validOrganization({ individual: true, supplier: true }));
+});
+
+Deno.test("both marks are REQUIRED and are booleans", () => {
+  for (const mark of ["customer", "supplier"]) {
+    const without = validOrganization();
+    delete without[mark];
+    assertIssueAt(without, mark);
+    assertIssueAt(validOrganization({ [mark]: null }), mark);
+  }
+});
+
+Deno.test("both inputs take the marks and need neither; one left out is not filled in", () => {
+  const create = { uid: "testorg1000000000000", name: "Acme", billing_address: null };
+  assertEquals(CreateOrganizationInput.parse({ ...create, supplier: true }).supplier, true);
+  // The writer states `?? false`. A default here would say so for an update too.
+  for (const parsed of [CreateOrganizationInput.parse(create), UpdateOrganizationInput.parse({ version: 1 })]) {
+    assertEquals("customer" in parsed || "supplier" in parsed, false);
+  }
+  assertEquals(UpdateOrganizationInput.parse({ version: 1, customer: false }).customer, false);
+  assertEquals(UpdateOrganizationInput.safeParse({ version: 1, customer: null }).success, false);
 });

@@ -143,15 +143,6 @@ export const PERMISSIONS = [
   "priceFormulas.read",
   "priceFormulas.update",
 
-  "suppliers.create",
-  "suppliers.read",
-  "suppliers.update",
-  // Mints a permission that routes nowhere, matching `locationTypes.delete` —
-  // deactivation is a PUT setting `active: false`. It exists so
-  // `manager/firestore.rules` has a name to gate on.
-  "suppliers.delete",
-  "suppliers.search",
-
   "tags.create",
   "tags.read",
   "tags.update",

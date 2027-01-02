@@ -1,11 +1,11 @@
 import { assertEquals } from "@std/assert";
-import { buildSupplierSnapshot, deriveEndpointMirrors, emptyBookingBreakdown, type Purchase, type PurchaseItem } from "../src/schemas/mod.ts";
+import { deriveEndpointMirrors, emptyBookingBreakdown, type Purchase, type PurchaseItem } from "../src/schemas/mod.ts";
 import { inboundBookingIdFor } from "../src/utils/bookings-inbound.ts";
 import type { SourceItemMovement } from "../src/utils/journal.ts";
 import { purchaseTotals } from "../src/utils/price-document.ts";
 import { computePurchaseEditDelta } from "../src/utils/purchase-edit-delta.ts";
 import { projectReceiptItems } from "../src/utils/purchase-receipts.ts";
-import { payableLine, purchaseDivider, purchasePair } from "./helpers/payable.ts";
+import { payableLine, purchaseDivider, purchasePair, supplierSnapshot } from "./helpers/payable.ts";
 import { mockTimestamp } from "./helpers/timestamp.ts";
 
 /**
@@ -30,7 +30,7 @@ function purchase(items: PurchaseItem[], legs: string[] = [LEG_1, LEG_2]): Purch
     uid: PURCHASE,
     number: 1,
     status: "active",
-    counterparty: buildSupplierSnapshot({ uid: "testsupp100000000000", name: "Vision" }),
+    counterparty: supplierSnapshot({ uid: "testsupp100000000000", name: "Vision" }),
     uid_store: "teststore10000000000",
     date: "2026-01-01T00:00:00.000-06:00",
     date_fs: mockTimestamp,

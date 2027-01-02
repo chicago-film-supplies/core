@@ -1,6 +1,6 @@
 /**
  * **The ONE rule for "are these two names the same name?"** on every record an
- * operator names and CFS keeps unique: tracking categories, suppliers,
+ * operator names and CFS keeps unique: tracking categories,
  * department types, location types, locations, price formulas, tags, stores,
  * tax codes, tax classes and organizations.
  *

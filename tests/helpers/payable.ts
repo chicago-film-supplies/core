@@ -12,6 +12,7 @@
  * fixture built here can still catch a regression in the pricer.
  */
 import {
+  buildSupplierSnapshot,
   type DiscountType,
   type PriceFormulaRef,
   type PriceModifierType,
@@ -25,6 +26,7 @@ import {
   PurchaseSaleItemSchema,
   type PurchaseServiceItem,
   PurchaseServiceItemSchema,
+  type SupplierSnapshotType,
   type TierCountType,
 } from "../../src/schemas/mod.ts";
 import { getTestDoc } from "../../src/schemas/testing.ts";
@@ -32,6 +34,11 @@ import { canonicalChargeWindows } from "../../src/utils/dates.ts";
 import { priceFormulaRefOf } from "../../src/utils/price-formulas.ts";
 import { VISION } from "./formulas.ts";
 import { tsAt } from "./timestamp.ts";
+
+/** A supplier snapshot of a top-level organization. */
+export function supplierSnapshot({ uid, name }: { uid: string; name: string }): SupplierSnapshotType {
+  return buildSupplierSnapshot({ uid, path: [{ uid, name, level: "organization" }] });
+}
 
 /** The Fixed formula snapshot every flat payable line carries. */
 export const FIXED_REF: PriceFormulaRef = { uid: "FixedFormula00000000", name: "Fixed", basis: "flat" };

@@ -79,6 +79,7 @@ export {
   type PostingRole,
   SHARED_LINE_TYPES,
   type SharedLineType,
+  type OrganizationMark,
   type Side,
   SIDE_COLLECTIONS,
   SIDE_CONTRACTS,
@@ -238,6 +239,7 @@ export {
   type NewContactInputType,
   type OrganizationMergePreview,
   type OrganizationMergePreviewNode,
+  type OrganizationMergeDocument,
   type OrganizationMergeResult,
   type OrganizationMergeRoleGain,
 } from "./organization.ts";
@@ -1089,15 +1091,6 @@ export {
   UpdateNameSynonymInput,
   type UpdateNameSynonymInputType,
 } from "./name-synonym.ts";
-
-export {
-  SupplierSchema,
-  CreateSupplierInput,
-  UpdateSupplierInput,
-  type Supplier,
-  type CreateSupplierInputType,
-  type UpdateSupplierInputType,
-} from "./supplier.ts";
 
 export {
   PURCHASE_STATUSES,
@@ -2283,7 +2276,6 @@ import type { Order } from "./order.ts";
 import type { Organization } from "./organization.ts";
 import type { OutOfService } from "./out-of-service.ts";
 import type { Settlement } from "./settlement.ts";
-import type { Supplier } from "./supplier.ts";
 import type { Purchase } from "./purchase.ts";
 import type { PurchaseReceipt } from "./purchase-receipt.ts";
 import type { PurchaseBill, PurchaseCredit } from "./purchase-bill.ts";
@@ -2398,7 +2390,6 @@ import { OrderSchema } from "./order.ts";
 import { OrganizationSchema } from "./organization.ts";
 import { OutOfServiceSchema } from "./out-of-service.ts";
 import { SettlementSchema } from "./settlement.ts";
-import { SupplierSchema } from "./supplier.ts";
 import { PurchaseSchema } from "./purchase.ts";
 import { PurchaseReceiptSchema } from "./purchase-receipt.ts";
 import { PurchaseBillSchema, PurchaseCreditSchema } from "./purchase-bill.ts";
@@ -2557,8 +2548,6 @@ export interface CollectionDocs {
   "credit-notes": CreditNote;
   settlement: Settlement;
   settlements: Settlement;
-  supplier: Supplier;
-  suppliers: Supplier;
   purchase: Purchase;
   purchases: Purchase;
   "purchase-receipt": PurchaseReceipt;
@@ -2671,7 +2660,6 @@ const schemasTyped: { [C in CollectionName]: z.ZodType<CollectionDocs[C]> } = {
   "session": SessionSchema, "sessions": SessionSchema,
   "credit-note": CreditNoteSchema, "credit-notes": CreditNoteSchema,
   "settlement": SettlementSchema, "settlements": SettlementSchema,
-  "supplier": SupplierSchema, "suppliers": SupplierSchema,
   "purchase": PurchaseSchema, "purchases": PurchaseSchema,
   "purchase-receipt": PurchaseReceiptSchema, "purchase-receipts": PurchaseReceiptSchema,
   "purchase-bill": PurchaseBillSchema, "purchase-bills": PurchaseBillSchema,

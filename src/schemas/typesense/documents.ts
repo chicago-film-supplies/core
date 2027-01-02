@@ -681,6 +681,10 @@ export interface OrganizationDocument {
   tax_exempt?: boolean;
   /** A person ordering for themselves (`Organization.individual`). */
   individual: boolean;
+  /** CFS sells or rents to it (`Organization.customer`). */
+  customer: boolean;
+  /** CFS buys or rents from it (`Organization.supplier`). */
+  supplier: boolean;
   emails?: string[];
   phones?: string[];
   /** `phoneSearchForms` of every phone, for search. */
@@ -1154,25 +1158,6 @@ export interface ThreadDocument {
   updated_at?: number;
 }
 
-// ── Suppliers ───────────────────────────────────────────────────────
-/**
- * A supplier as indexed in Typesense.
- *
- * `xero_id` is optional here and `string | null` on the stored document: the
- * translate path omits a null rather than sending one, matching the
- * `optional: true` declaration in `typesense/suppliers.ts`.
- */
-export interface SupplierDocument {
-  id: string;
-  uid: string;
-  name: string;
-  active: boolean;
-  xero_id?: string;
-  created_by?: TypesenseActorRef;
-  updated_by?: TypesenseActorRef;
-  updated_at: number;
-}
-
 // ── Purchases ───────────────────────────────────────────────────────
 
 /**
@@ -1312,7 +1297,6 @@ export interface TypesenseDocumentMap {
   "purchase-receipts": PurchaseReceiptDocument;
   stores: StoreDocument;
   tags: TagDocument;
-  suppliers: SupplierDocument;
   templates: TemplateDocument;
   "template-components": TemplateComponentDocument;
   threads: ThreadDocument;

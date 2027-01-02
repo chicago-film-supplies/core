@@ -1,16 +1,21 @@
 import { assertEquals, assertNotEquals, assertThrows } from "@std/assert";
 import { z } from "zod";
 import {
+  buildSupplierSnapshot,
   collectLeafPaths,
+  CreditNoteSchema,
   INVOICE_STATUS_CONTRACTS,
   type Invoice,
   InvoiceSchema,
   type InvoiceStatusType,
   type Order,
   OrderSchema,
+  type OrgPathNodeType,
   type PurchaseBill,
   PurchaseBillSchema,
+  PurchaseCreditSchema,
   type Settlement,
+  SupplierSnapshot,
 } from "../src/schemas/mod.ts";
 import { canonicalJson, hash48 } from "../src/utils/contentHash.ts";
 import { invoiceStatusTracksXeroEdits } from "../src/utils/invoices.ts";
@@ -590,4 +595,35 @@ Deno.test("an order, invoice and bill hash the same whatever shape their organiz
     billHashOf({ ...supplier, path: [{ uid: C, name: "Vision", derived: false }] }),
   );
   assertNotEquals(billHashOf({ uid: D, path: [] }), billHashOf({ ...supplier, path: [] }), "the supplier does move it");
+});
+
+Deno.test("a bill's hash reads its supplier's uid alone: not its name, its level or where it hangs", () => {
+  const C = "aaaaaaaaaaaaaaaaaaaa";
+  const D = "cccccccccccccccccccc";
+  const bill = (uid: string, path: OrgPathNodeType[]) => {
+    const counterparty = buildSupplierSnapshot({ uid, path });
+    assertEquals(SupplierSnapshot.safeParse(counterparty).success, true);
+    return billingXeroProjectionHash("payable", { reference: "INV-9", date: "2026-10-19T00:00:00.000-05:00", due_date: null, items: [], counterparty });
+  };
+  const company = bill(C, [{ uid: C, name: "Vision", level: "organization" }]);
+  assertEquals(company, bill(C, [{ uid: C, name: "Vision Inc", level: "organization" }]), "a rename");
+  const department = bill(D, [{ uid: C, name: "Vision", level: "organization" }, { uid: D, name: "Rentals", level: "department" }]);
+  assertEquals(department, bill(D, [{ uid: D, name: "Rentals", level: "organization" }]), "a move");
+  // So a bill repointed to another organization needs its recorded hash written again.
+  assertNotEquals(company, department);
+});
+
+Deno.test("a credit, of either side, carries no organization path to Xero: a rename moves nothing", () => {
+  const path = (name: string) => [{ uid: "aaaaaaaaaaaaaaaaaaaa", name, level: "organization" }];
+  const head = { number: 1016, items: [], uid: "testcredit0000000000" };
+  for (const [side, schema, who] of [
+    ["receivable", CreditNoteSchema, { uid: "aaaaaaaaaaaaaaaaaaaa", xero_id: "contact-1" }],
+    ["payable", PurchaseCreditSchema, { uid: "aaaaaaaaaaaaaaaaaaaa" }],
+  ] as const) {
+    assertEquals(xeroTaggedPaths(schema).filter((p) => p.startsWith("counterparty.path")), [], side);
+    const hash = (counterparty: object) => xeroProjectionHash(schema, { ...head, counterparty });
+    assertEquals(hash({ ...who, path: path("Acme") }), hash({ ...who, path: path("Acme Inc") }), side);
+    // Not vacuous: the walk does read the counterparty.
+    assertNotEquals(hash({ ...who, path: path("Acme") }), hash({ uid: "bbbbbbbbbbbbbbbbbbbb", xero_id: "contact-2", path: path("Acme") }), side);
+  }
 });

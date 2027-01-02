@@ -1064,7 +1064,6 @@ export const CFS_SOURCE_COLLECTIONS = [
   "purchases",
   "roles",
   "settlements",
-  "suppliers",
   "template-components",
   "templates",
   "templates-versions",
@@ -3265,15 +3264,15 @@ const OrgPathInput: z.ZodType<OrgPathNodeType[]> = z.array(z.object(orgPathNodeS
 
 /**
  * **Who a document is with, under the one key `counterparty` on all eight sided
- * documents** (one-document-model ruling 50): a customer organization on the
- * receivable side, a supplier on the payable one. Both state `uid` and `path`,
- * so one reader labels either (`composeOrgName(doc.counterparty.path)`).
+ * documents** (one-document-model ruling 50): a node of the one organization tree,
+ * the customer on the receivable side and the supplier on the payable one. Both state
+ * `uid` and `path`, so one reader labels either (`composeOrgName(doc.counterparty.path)`).
  *
  * - order, invoice, credit note — {@link DocumentOrganizationSnapshot}, which adds
  *   the customer's Xero contact, tax axes and billing address;
  * - fulfillment — {@link OrgSnapshotCore} alone;
- * - purchase, receipt, bill, supplier credit — {@link SupplierSnapshot}. A
- *   supplier's Xero contact is read from its own document when a bill is pushed.
+ * - purchase, receipt, bill, supplier credit — {@link SupplierSnapshot}. The Xero
+ *   contact is read from the organization when a bill is pushed.
  */
 export interface CounterpartySnapshotType {
   uid: string | null;
@@ -3605,11 +3604,14 @@ export const DocumentOrganizationSnapshot: z.ZodType<DocumentOrganizationSnapsho
   .meta({ label: "Organization" });
 
 /**
- * Who a payable document, movement, unit, card, out-of-service record or product cost
- * rule was with, as named when it was written: `uid` and the path that ends at it. The
- * payable half of {@link CounterpartySnapshotType}, without the customer's Xero contact,
- * tax axes and billing address: a purchase has no use for them, and a bill reads the
- * contact from the live record when it is pushed.
+ * The organization a payable document, movement, unit, card, out-of-service record or
+ * product cost rule names as its supplier: `uid` and the path that ends at it, at any
+ * level. The payable half of {@link CounterpartySnapshotType}, without the customer's
+ * Xero contact, tax axes and billing address: a purchase has no use for them, and a bill
+ * reads the contact from the organization when it is pushed.
+ *
+ * A rename reaches it on an open payable document and never on a finished one or a
+ * movement (`update-org:name-to-purchases`, `schemas/propagation/organizations.ts`).
  */
 export interface SupplierSnapshotType extends CounterpartySnapshotType {
   uid: string;
@@ -3634,9 +3636,15 @@ export const SupplierSnapshotInput: z.ZodType<SupplierSnapshotType> = z
   .object({ ...supplierSnapshotUid, path: OrgPathInput })
   .superRefine(checkDocumentOrganizationSnapshot);
 
-/** A supplier record as a {@link SupplierSnapshot}: a path of one, at the top level. */
-export function buildSupplierSnapshot(supplier: { uid: string; name: string }): SupplierSnapshotType {
-  return { uid: supplier.uid, path: [{ uid: supplier.uid, name: supplier.name, level: "organization" }] };
+/**
+ * An organization, project or department as a {@link SupplierSnapshot}. It takes the
+ * node's own `path`, as `buildOrganizationSnapshot` does for a customer, so each entry
+ * keeps the level it states.
+ */
+export function buildSupplierSnapshot(
+  node: { uid: string; path: readonly OrgPathNodeType[] },
+): SupplierSnapshotType {
+  return { uid: node.uid, path: node.path.map(({ uid, name, level }) => ({ uid, name, level })) };
 }
 
 // `DEFAULT_TAX_PROFILE` was DELETED here (api-cloudrun#596 item 3). It was the

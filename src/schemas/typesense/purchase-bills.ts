@@ -24,7 +24,7 @@ import type { TypesenseCollectionConfig } from "./types.ts";
  * a Firestore `array-contains`, not a search. `items.type` now also carries the divider
  * types (`purchase`, `destination`, `group`), as an invoice's does.
  *
- * `counterparty.name` stays `facet: false` — see `typesense/suppliers.ts`.
+ * `counterparty.name` stays `facet: false` — see `typesense/purchases.ts`.
  * `xero_id` and `reference` are `optional: true` because their Zod leaves are
  * `.nullable()`.
  */

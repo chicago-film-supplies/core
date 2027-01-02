@@ -10,7 +10,6 @@
  */
 import { assert, assertEquals, assertThrows } from "@std/assert";
 import {
-  buildSupplierSnapshot,
   emptyBookingBreakdown,
   type PurchaseSaleItem,
   COA_ASSET_CODES,
@@ -90,7 +89,7 @@ function flatMoney(gross: number, quantity: number, discount: FormulaDiscount | 
   return { amount_cents, discount: discount === null ? null : { ...discount, amount_cents: lineDiscountAtCents(line, quantity) } };
 }
 import { mockTimestamp } from "./helpers/timestamp.ts";
-import { asCreditRows, payableDocPrice, payablePrice, billDivider, purchaseDivider, purchasePair, payableLine, withPayableMoney } from "./helpers/payable.ts";
+import { asCreditRows, payableDocPrice, payablePrice, billDivider, purchaseDivider, purchasePair, payableLine, withPayableMoney, supplierSnapshot } from "./helpers/payable.ts";
 
 /** The tax class every payable test line is stamped with: exempt on this side, so it prices nothing. */
 const TAX_CLASS = "TaxClassResale000000";
@@ -340,7 +339,7 @@ function purchase(over: Record<string, unknown> & { items?: PurchaseItem[]; rows
     uid: "testpurch10000000000",
     number: 1,
     status: "active",
-    counterparty: buildSupplierSnapshot(SUPPLIER),
+    counterparty: supplierSnapshot(SUPPLIER),
     uid_store: "teststore10000000000",
     date: "2026-10-01T00:00:00.000-05:00",
     date_fs: mockTimestamp,
@@ -975,7 +974,7 @@ function bill(over: Record<string, unknown> & { items?: unknown[]; rows?: unknow
     status: "issued",
     query_by_purchases: [P],
     number_purchases: [1],
-    counterparty: buildSupplierSnapshot(SUPPLIER),
+    counterparty: supplierSnapshot(SUPPLIER),
     origin: "pushed",
     xero_document: "invoice",
     xero_id: null,
@@ -1375,7 +1374,7 @@ function credit(over: Record<string, unknown> & { items?: { type: string }[]; to
     number: 1,
     sources: [{ collection: "purchases", uid: P }],
     query_by_sources: [`purchases:${P}`],
-    counterparty: buildSupplierSnapshot(SUPPLIER),
+    counterparty: supplierSnapshot(SUPPLIER),
     origin: "pushed",
     reason: "adjustment",
     status: "issued",

@@ -7,7 +7,7 @@
  * reason.
  */
 import { assert, assertEquals } from "@std/assert";
-import { buildSupplierSnapshot, type SupplierSnapshotType } from "../src/schemas/mod.ts";
+import type { SupplierSnapshotType } from "../src/schemas/mod.ts";
 import {
   BookingAction,
   BookingActions,
@@ -29,6 +29,7 @@ import {
 import { getTestDoc, type TestDocOptionsWithNow } from "../src/schemas/testing.ts";
 import { mockTimestamp } from "./helpers/timestamp.ts";
 import { fid } from "./helpers/ids.ts";
+import { supplierSnapshot } from "./helpers/payable.ts";
 
 const P1 = fid("product1");
 const L1 = fid("location1");
@@ -124,7 +125,7 @@ Deno.test("Unit: a vacant number carries no serial and no open entry", () => {
 
 // ── Spells (serialized-subrent § 1) ──
 
-const SUPPLIER = buildSupplierSnapshot({ uid: "VisionComms000000000", name: "Vision Communications" });
+const SUPPLIER = supplierSnapshot({ uid: "VisionComms000000000", name: "Vision Communications" });
 Deno.test("Unit: a serial-less open spell is legal — a tent, or a radio whose serial is not typed in yet", () => {
   const u = activeUnit();
   u.serial_history[0].serial_number = null;

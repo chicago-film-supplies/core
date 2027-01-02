@@ -6,7 +6,6 @@ import {
   CreateLocationTypeInput,
   CreateOrganizationInput,
   CreateStoreInput,
-  CreateSupplierInput,
   CreateTagInput,
   CreateTrackingCategoryInput,
   foldName,
@@ -102,7 +101,7 @@ const KEYED = Object.entries(schemas).filter(([collection, schema]) =>
 Deno.test("every record with a required name_key refuses a missing one and a stale one", () => {
   const collections = KEYED.map(([c]) => c);
   for (
-    const c of ["tags", "stores", "suppliers", "location-types", "department-types", "price-formulas", "tracking-categories", "organizations"]
+    const c of ["tags", "stores", "location-types", "department-types", "price-formulas", "tracking-categories", "organizations"]
   ) assert(collections.includes(c), `${c} carries no name_key`);
 
   for (const [collection, schema] of KEYED) {
@@ -127,7 +126,6 @@ Deno.test("🔴 a create or rename input refuses a name with no letter or number
   const cases = {
     createTag: CreateTagInput.safeParse({ name: "---" }),
     updateTag: UpdateTagInput.safeParse({ uid, name: "---", version: 0 }),
-    createSupplier: CreateSupplierInput.safeParse({ name: "---" }),
     createTrackingCategory: CreateTrackingCategoryInput.safeParse({ uid, name: "---" }),
     createDepartmentType: CreateDepartmentTypeInput.safeParse({ name: "---" }),
     createLocationType: CreateLocationTypeInput.safeParse({ name: "---" }),

@@ -12,7 +12,6 @@ import { billingNamesLine } from "../src/utils/quantityAccounting.ts";
 import { billedNetAP } from "./helpers/account.ts";
 import { sliceSubstitutedFor } from "../src/utils/substitutions.ts";
 import type { InitiatorLineCustody } from "../src/utils/journal.ts";
-import { buildSupplierSnapshot } from "../src/schemas/mod.ts";
 import type { PurchaseBill, PurchaseCredit, PurchaseDestination, PurchaseDocumentItem, PurchaseItem } from "../src/schemas/mod.ts";
 import { priceFormulaRefOf } from "../src/utils/price-formulas.ts";
 import { FIXED, VISION } from "./helpers/formulas.ts";
@@ -341,7 +340,7 @@ Deno.test("purchaseBillVoidRefusal: a time line counts nothing, so its credit re
 
 Deno.test("supplier credit: void only while nothing has drawn on it, read off its journal (F15)", () => {
   const credit = (status: "issued" | "applied" | "void", remaining: number) =>
-    loose<cat.CreditOfferDocuments["payable"]>({ uid: "pc", status, remaining_credit_cents: remaining, counterparty: buildSupplierSnapshot({ uid: "sup", name: "S" }) });
+    ({ uid: "pc", status, remaining_credit_cents: remaining });
   const keysOf = (c: cat.CreditOfferDocuments["payable"], allocations: cat.OfferCreditRow[]) =>
     cat.creditActionsFor("payable", c, { allocations, target: null }).map((o) => o.key);
   // The payable twin of AR's rule: no live allocation, no live refund; an
@@ -360,6 +359,27 @@ Deno.test("supplier credit: void only while nothing has drawn on it, read off it
     DocumentActionRefusal,
     "exceeds",
   );
+});
+
+Deno.test("a supplier credit is used on any bill under the same Xero contact, and on no other", () => {
+  const credit: cat.CreditOfferDocuments["payable"] = { uid: "pc", status: "issued", remaining_credit_cents: 500 };
+  const target = (credit: string | null, billing: string | null): cat.AllocationTargets["payable"] => ({
+    status: "issued", totals: { amount_due_cents: 300 }, xero_document: "invoice", xero_contacts: { credit, billing },
+  });
+  const offered = (to: cat.AllocationTargets["payable"]) => cat.creditActionsFor("payable", credit, { allocations: [], target: to }).filter((o) => o.action === "allocate_credit");
+  const assertAllocation = (to: cat.AllocationTargets["payable"]) => cat.assertCreditAction("payable", credit, { action: "allocate_credit", amount_cents: 300, target: to });
+  // Which organization either document names is not asked: two departments may share the contact.
+  assertEquals(offered(target("contact-1", "contact-1")), [{ key: "allocate_credit", action: "allocate_credit", max_cents: 300 }]);
+  assertAllocation(target("contact-1", "contact-1"));
+  for (const [c, b] of [["contact-1", "contact-2"], ["contact-1", null], [null, "contact-1"], [null, null]] as const) {
+    assertEquals(offered(target(c, b)), []);
+    assertThrows(() => assertAllocation(target(c, b)), DocumentActionRefusal, "not on the same counterparty");
+  }
+
+  // Neither stored document carries a contact, so a caller that did not read them does not compile.
+  // @ts-expect-error `xero_contacts` is missing
+  const unread: cat.AllocationTargets["payable"] = { status: "issued", totals: { amount_due_cents: 300 }, xero_document: "invoice" };
+  assertEquals(offered(unread), [], "and it fails closed");
 });
 
 Deno.test("deriveInvoiceStatus reads a bill as it reads an invoice: every member, off the totals", () => {
@@ -476,7 +496,7 @@ Deno.test("a $0 bill offers Mark Paid until it is closed, then the closure's rev
 });
 
 Deno.test("supplier credit: a refund is reversed from the credit while CFS authored it (pushed or unsynced), never once Xero did", () => {
-  const credit = loose<cat.CreditOfferDocuments["payable"]>({ uid: "pc", status: "issued", remaining_credit_cents: 0, counterparty: buildSupplierSnapshot({ uid: "sup", name: "S" }) });
+  const credit = { uid: "pc", status: "issued" as const, remaining_credit_cents: 0 };
   const refund = (o: Partial<cat.OfferCreditRow> = {}): cat.OfferCreditRow => ({ uid: "r", type: "refund", reverses: null, xero_id: null, ...o });
   const offered = (rows: cat.OfferCreditRow[]) =>
     cat.creditActionsFor("payable", credit, { allocations: rows, target: null }).filter((o) => o.action === "reverse_settlement").map((o) => o.key);
@@ -508,7 +528,7 @@ Deno.test("the credit and initiator asserts refuse what is not offered, and allo
     totals: { subtotal_cents: 10, subtotal_discounted_cents: 10, discount_amount_cents: 0, taxes: [], total_cents: 10 },
     remaining_credit_cents: 10,
   };
-  const pc = loose<cat.CreditOfferDocuments["payable"]>({ uid: "pc", ...credit, counterparty: buildSupplierSnapshot({ uid: "sup", name: "S" }) });
+  const pc = loose<cat.CreditOfferDocuments["payable"]>({ uid: "pc", ...credit });
   cat.assertCreditAction("payable", pc, { action: "void_credit", allocations: [] });
   assertThrows(() => cat.assertCreditAction("payable", pc, { action: "void_credit", allocations: [{ uid: "a", type: "credit", reverses: null, xero_id: null }] }), InvoiceActionRefusal, "live allocation");
   assertThrows(() => cat.assertCreditAction("payable", { ...pc, status: "void" }, { action: "void_credit", allocations: [] }), InvoiceActionRefusal, "void");

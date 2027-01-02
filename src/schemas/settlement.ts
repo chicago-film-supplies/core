@@ -133,10 +133,9 @@ export interface Settlement {
   credit: SettlementCreditRef | null;
   /**
    * The counterparty, denormalized so per-party reporting needs no join: the
-   * customer (`organizations`) on a receivable row, the supplier (`suppliers`)
-   * on a payable one — the side says which collection. ⚠️ Not core's
-   * `ActionSide.counterparty`, which names a Xero contact id or a supplier uid
-   * for the action catalog: a homonym.
+   * organization that is the customer on a receivable row and the supplier on a
+   * payable one. ⚠️ Not core's `ActionSide.counterparty`, which answers what an
+   * issued document is kept under: a homonym.
    */
   uid_counterparty: string;
 

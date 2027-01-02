@@ -18,6 +18,11 @@ import {
   type OrgPathNodeType,
   type Organization,
   type OrganizationContactType,
+  type OrganizationMark,
+  SIDE_COLLECTIONS,
+  SIDE_CONTRACTS,
+  type SidedCollection,
+  SIDES,
 } from "../schemas/mod.ts";
 
 /**
@@ -794,6 +799,37 @@ export function resolveTaxAxes(
     if (stated.tax_exempt === true) uid_exempt_source = uid;
   }
   return { jurisdiction_claim, uid_claim_source, tax_exempt: uid_exempt_source !== null, uid_exempt_source };
+}
+
+/** One mark an edit would clear, and where a document would forbid it. */
+export interface ClearedOrganizationMark {
+  mark: OrganizationMark;
+  /** The collections to look in: this side's initiators, billing documents and credits. */
+  collections: readonly SidedCollection[];
+}
+
+/**
+ * The marks an edit takes off an organization, each with the collections that must hold
+ * no document naming it before the save may land. Empty when the edit clears none, so the
+ * save reads nothing.
+ *
+ * The document at each uid in `orgScopeUids(nodes, { throughMerges: true })` counts, where
+ * `nodes` are the organization and everything below it: a purchase naming a department
+ * marks its company too, and a merge can leave documents on the merged-away organization.
+ * ⚠️ The caller asks inside the save.
+ *
+ * A custody document is not listed: it exists only beside its initiator, which is.
+ */
+export function clearedOrganizationMarks(
+  stored: Pick<Organization, OrganizationMark>,
+  edit: Partial<Pick<Organization, OrganizationMark>>,
+): ClearedOrganizationMark[] {
+  return SIDES.flatMap((side) => {
+    const mark = SIDE_CONTRACTS[side].organization_mark;
+    if (!stored[mark] || edit[mark] !== false) return [];
+    const { initiator, billing, credit } = SIDE_COLLECTIONS[side];
+    return [{ mark, collections: [initiator, billing, credit] }];
+  });
 }
 
 /**

@@ -363,7 +363,7 @@ export interface XeroEventLogRecord {
   purchase_credit_number?: number;
   /** The purchase an arm is about. Its uid IS the document id. */
   uid_purchase?: string;
-  /** The supplier an arm is about. */
+  /** The organization an arm is about, as the supplier. */
   uid_supplier?: string;
   /** A card SPEND an arm is about. */
   xero_bank_transaction_id?: string;

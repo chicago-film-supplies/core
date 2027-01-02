@@ -7,7 +7,8 @@
  */
 import { assert, assertEquals } from "@std/assert";
 import { z } from "zod";
-import { buildSupplierSnapshot, collectLeafPaths, ORG_LEVELS, OrgPathNode, schemas, TEMPLATE_COLLECTION_SCHEMAS } from "../src/schemas/mod.ts";
+import { collectLeafPaths, ORG_LEVELS, OrgPathNode, schemas, TEMPLATE_COLLECTION_SCHEMAS } from "../src/schemas/mod.ts";
+import { supplierSnapshot } from "./helpers/payable.ts";
 
 interface Def {
   type: string;
@@ -100,7 +101,7 @@ Deno.test("the walk finds a bare array of entries, which the check above then re
 Deno.test("every supplier copy refuses the old `{ uid, name }`, and its name is masked in logs", () => {
   const copies = ["cards:purchases.supplier", "out-of-service:supplier", "products:cogs[].provider", "transactions:supplier", "units:serial_history[].supplier"];
   for (const copy of copies) assert(STORED.has(`${copy}.path`), copy);
-  const supplier = buildSupplierSnapshot({ uid: ORG, name: "Vision" });
+  const supplier = supplierSnapshot({ uid: ORG, name: "Vision" });
   assertEquals(supplier.path, [{ uid: ORG, name: "Vision", level: "organization" }]);
 
   for (const collection of ["cards", "out-of-service", "products", "transactions", "units"] as const) {

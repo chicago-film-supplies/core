@@ -469,7 +469,7 @@ const purchaseCardRules: CollectionRule[] = [
       { source: ["items", "path"], target: ["action"], transform: "computeCardActionFromPurchase — send_back while any Subrent booking has units in custody" },
       { source: ["destinations", "dates", "collection_end"], target: ["dates", "start"], transform: "purchaseCardDue — the earliest due-back among open Subrent bookings, read off each booking's leg's pair" },
       { source: ["number"], target: ["purchases", "number"] },
-      { source: ["counterparty"], target: ["purchases", "supplier"], transform: "{ uid, name }, the name off the supplier's one-node path" },
+      { source: ["counterparty"], target: ["purchases", "supplier"], transform: "taken whole: uid and path" },
       { source: ["uid"], target: ["sources"], transform: "[{ collection: \"purchases\", uid }]" },
       { source: ["uid"], target: ["query_by_sources"], transform: "`docRefKeys` of the stored `sources`" },
     ],

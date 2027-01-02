@@ -6,7 +6,6 @@
  * `tests/price-formulas.test.ts`.
  */
 import { assert, assertEquals } from "@std/assert";
-import { buildSupplierSnapshot } from "../src/schemas/mod.ts";
 import {
   cogsActivationEntriesByProvider,
   cogsActivationEntry,
@@ -16,6 +15,7 @@ import {
 import { type CogsActivationEntryType, CogsEntry, ProductSchema, UpdateProductInput } from "../src/schemas/mod.ts";
 import { getTestDoc } from "../src/schemas/testing.ts";
 import { mockTimestamp } from "./helpers/timestamp.ts";
+import { supplierSnapshot } from "./helpers/payable.ts";
 
 const FEB_2025 = "2025-02-01T00:00:00.000-06:00";
 const WEEK: CogsActivationEntryType = {
@@ -23,7 +23,7 @@ const WEEK: CogsActivationEntryType = {
   uid: "5f1d1b62-2c1a-4e8b-9d0e-7a6b5c4d3e2f",
   label: "Vision hotspot line",
   cost_ledger_account: 5100,
-  provider: buildSupplierSnapshot({ uid: "VisionComms000000000", name: "Vision Communications" }),
+  provider: supplierSnapshot({ uid: "VisionComms000000000", name: "Vision Communications" }),
   ownership: "supplier",
   uid_price_formula: "VisionWeeklyFormula0",
   // Vision's three rows (D4): `week` open; `month` $135 to 2025-02, $157.50 from.
@@ -38,7 +38,7 @@ const MONTH: CogsActivationEntryType = {
   uid: "8a7b6c5d-4e3f-4a1b-9c2d-1e0f9a8b7c6d",
   label: "Verizon line",
   cost_ledger_account: 5150,
-  provider: buildSupplierSnapshot({ uid: "Verizon0000000000000", name: "Verizon" }),
+  provider: supplierSnapshot({ uid: "Verizon0000000000000", name: "Verizon" }),
   ownership: "cfs",
   uid_price_formula: "VerizonMonthlyFormul",
   rates: [

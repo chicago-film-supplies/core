@@ -56,7 +56,6 @@ export type {
   PurchaseDocument,
   PurchaseReceiptDocument,
   StoreDocument,
-  SupplierDocument,
   TagDocument,
   TemplateComponentDocument,
   TemplateDocument,
@@ -87,7 +86,6 @@ export { purchaseReceipts } from "./purchase-receipts.ts";
 export { purchaseBills } from "./purchase-bills.ts";
 export { purchaseCredits } from "./purchase-credits.ts";
 export { stores } from "./stores.ts";
-export { suppliers } from "./suppliers.ts";
 export { tags } from "./tags.ts";
 export { trackingCategories } from "./tracking-categories.ts";
 export { templates } from "./templates.ts";
@@ -134,7 +132,6 @@ import { purchaseReceipts } from "./purchase-receipts.ts";
 import { purchaseBills } from "./purchase-bills.ts";
 import { purchaseCredits } from "./purchase-credits.ts";
 import { stores } from "./stores.ts";
-import { suppliers } from "./suppliers.ts";
 import { tags } from "./tags.ts";
 import { trackingCategories } from "./tracking-categories.ts";
 import { templates } from "./templates.ts";
@@ -163,7 +160,6 @@ const allSchemas: TypesenseCollectionConfig[] = [
   purchaseCredits,
   purchaseReceipts,
   stores,
-  suppliers,
   tags,
   templates,
   templateComponents,
@@ -194,7 +190,6 @@ export type TypesenseAlias =
   | "purchase-credits"
   | "purchase-receipts"
   | "stores"
-  | "suppliers"
   | "tags"
   | "templates"
   | "template-components"
@@ -303,7 +298,6 @@ export const SEARCH_PERMISSION_BY_ALIAS: Partial<Record<TypesenseAlias, Permissi
   // the supplier side has one custody role.
   "purchase-receipts": "receipts.search",
   "stores": "stores.search",
-  "suppliers": "suppliers.search",
   "tags": "tags.search",
   "templates": "templates.search",
   // Components route through the template system — reuse templates.search rather

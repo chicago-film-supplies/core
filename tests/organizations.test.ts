@@ -7,6 +7,7 @@ const ORG_ID = "x0fdH2hFqKY9HsOsEmi4";
 import {
   assertOrgAncestorsComplete,
   buildOrganizationSnapshot,
+  clearedOrganizationMarks,
   composeOrgName,
   computeOrganizationNode,
   isOrganizationDormant,
@@ -43,9 +44,11 @@ import {
   DocumentOrganizationSnapshot,
   type Organization,
   OrganizationContact,
+  type OrganizationMergePreview,
   OrganizationSchema,
   type OrgLevel,
   type OrgPathNodeType,
+  SIDE_OF_COLLECTION,
 } from "../src/schemas/mod.ts";
 import { getTestDoc } from "../src/schemas/testing.ts";
 import { mockTimestamp } from "./helpers/timestamp.ts";
@@ -1204,4 +1207,31 @@ Deno.test("organizationContactRow — blank parts become null, the name is deriv
   row.roles.push("changed");
   assertEquals(roles, ["approver"], "the caller's list is not shared");
   assertEquals(OrganizationContact.safeParse(organizationContactRow({ uid: DEPT_ID, first_name: "Jane" }, [])).success, true);
+});
+
+// ── the marks an edit takes off ──────────────────────────────────────
+
+Deno.test("clearedOrganizationMarks: where to look before a mark comes off, and nothing when none does", () => {
+  const AR = { mark: "customer" as const, collections: ["orders", "invoices", "credit-notes"] as const };
+  const AP = { mark: "supplier" as const, collections: ["purchases", "purchase-bills", "purchase-credits"] as const };
+  const both = { customer: true, supplier: true };
+  assertEquals(clearedOrganizationMarks(both, { customer: false }), [AR]);
+  assertEquals(clearedOrganizationMarks(both, { supplier: false }), [AP]);
+  assertEquals(clearedOrganizationMarks(both, { customer: false, supplier: false }), [AR, AP]);
+  // Setting one, echoing one, leaving one out, and clearing one that is not set all ask nothing.
+  for (const edit of [{}, { customer: true }, both]) assertEquals(clearedOrganizationMarks(both, edit), []);
+  assertEquals(clearedOrganizationMarks({ customer: false, supplier: true }, { customer: false, supplier: true }), []);
+});
+
+Deno.test("a merge preview counts both sides' documents, and a count left out does not compile", () => {
+  const none = { orders: 0, invoices: 0, "credit-notes": 0, purchases: 0, "purchase-receipts": 0, "purchase-bills": 0, "purchase-credits": 0, settlements: 0 };
+  // One unpaid bill under its own Xero contact: nothing is empty about this organization.
+  const stays: OrganizationMergePreview["stays"] = { ...none, purchases: 1, "purchase-receipts": 1, "purchase-bills": 1 };
+  const moves: OrganizationMergePreview["moves"] = { ...none, contacts: 2 };
+  const { "purchase-bills": _bills, ...withoutBills } = none;
+  // @ts-expect-error the bills are not counted
+  const uncounted: OrganizationMergePreview["stays"] = withoutBills;
+  const documents = Object.keys(SIDE_OF_COLLECTION).filter((c) => c !== "fulfillments");
+  for (const counts of [stays, moves]) assertEquals(Object.keys(counts).filter((k) => k !== "contacts").sort(), [...documents, "settlements"].sort());
+  assertEquals("purchase-bills" in uncounted, false);
 });

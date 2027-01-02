@@ -25,7 +25,7 @@ import type { TypesenseCollectionConfig } from "./types.ts";
  * `remaining_credit_cents` is the "what credit is left" column; `reason` is
  * faceted for the same reporting reason it is on `credit-notes`.
  *
- * `counterparty.name` stays `facet: false` — see `typesense/suppliers.ts`.
+ * `counterparty.name` stays `facet: false` — see `typesense/purchases.ts`.
  * `xero_id` and `reference` are `optional: true` because their Zod leaves are
  * `.nullable()`.
  */

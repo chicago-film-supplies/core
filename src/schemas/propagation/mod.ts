@@ -37,7 +37,6 @@ import { products } from "./products.ts";
 import { departmentTypes } from "./department-types.ts";
 import { nameSynonyms } from "./name-synonyms.ts";
 import { destinations } from "./destinations.ts";
-import { suppliers } from "./suppliers.ts";
 import { organizations } from "./organizations.ts";
 import { contacts } from "./contacts.ts";
 import { users } from "./users.ts";
@@ -109,7 +108,6 @@ const MODULES: readonly PropagationModule[] = [
   departmentTypes,
   nameSynonyms,
   destinations,
-  suppliers,
   organizations,
   contacts,
   users,

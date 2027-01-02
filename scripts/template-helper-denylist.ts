@@ -153,6 +153,8 @@ export const TEMPLATE_HELPER_DENYLIST: Record<string, string[]> = {
     "inheritsFromParent",
     "orgChildren",
     "orgDescendants",
+    // Which marks an edit takes off: the save's own check.
+    "clearedOrganizationMarks",
     "organizationContactRow",
     "organizationNodeFields",
     "orgParentLevels",

@@ -1799,12 +1799,12 @@ export interface Movement {
    * rewriting it later would falsify history, which is the opposite of what a
    * cascade does for a live order. The closest precedent agrees in spirit: the
    * organization-name cascade scopes itself to not-yet-settled documents, and
-   * every movement is settled by nature. The refusal is recorded explicitly in
-   * `core/src/schemas/propagation/suppliers.ts` rather than left as a silent
-   * absence.
+   * every movement is settled by nature. `update-org:name-to-purchases`
+   * (`core/src/schemas/propagation/organizations.ts`) states the refusal, and a merge
+   * leaves movements alone too: the survivor's `merged_from` finds them.
    *
    * ⚠️ **`xero_id` is NOT denormalized here on purpose.** The push reads it from
-   * the supplier document at push time, so a supplier whose Xero contact is
+   * the organization at push time, so a supplier whose Xero contact is
    * created or re-adopted later still pushes correctly instead of carrying a
    * frozen `null` on a row nothing ever rewrites.
    */
@@ -2968,7 +2968,7 @@ export interface CreateTransactionInputType {
    *
    * 🔴 **The uid ONLY — the caller does NOT supply the name.** `Movement.supplier`
    * is a snapshot, and a client that asserted the name could store
-   * one that never matched the supplier document. `CreateOrderInput.organization`
+   * one that never matched the organization. `CreateOrderInput.organization`
    * is `{ uid }` for exactly this reason: the server owns the denorm, so the
    * snapshot is true at the moment it is written by construction rather than by
    * the client's good behaviour.

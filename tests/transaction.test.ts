@@ -7,7 +7,6 @@
  * pass against a schema that simply accepted everything.
  */
 import { assert, assertEquals } from "@std/assert";
-import { buildSupplierSnapshot } from "../src/schemas/mod.ts";
 import { getTestDoc } from "../src/schemas/testing.ts";
 import { MOVEMENT_OVERRIDES } from "./helpers/movement.ts";
 import {
@@ -35,6 +34,7 @@ import {
   movementMoneyFacts,
 } from "../src/schemas/movement-kinds.ts";
 import { mockTimestamp } from "./helpers/timestamp.ts";
+import { supplierSnapshot } from "./helpers/payable.ts";
 
 const SESSION = "0199a1f2-3b4c-7d8e-9f01-234567890abc";
 /** A reversal is a NEW session against the SAME subject — that is the whole id difference. */
@@ -365,7 +365,7 @@ function movementBase(code: MovementKindCode, over: Record<string, unknown> = {}
     cost: contract.cost === "required" ? { amount_cents: -40000, unit_cost: 200, unit_costs_cents: [200, 200] } : null,
     // ⚠️ A `purchase` MUST carry a supplier, and a stored purchase with an
     // explicit `null` one is what the schema refuses; the base states none.
-    supplier: type === "purchase" || subrent ? buildSupplierSnapshot({ uid: SUPPLIER, name: "Test Supplier" }) : null,
+    supplier: type === "purchase" || subrent ? supplierSnapshot({ uid: SUPPLIER, name: "Test Supplier" }) : null,
     lines,
     date: "2026-03-01T00:00:00Z",
     date_fs: mockTimestamp,

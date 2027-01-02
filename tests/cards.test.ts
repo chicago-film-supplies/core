@@ -1,5 +1,4 @@
 import { assertEquals } from "@std/assert";
-import { buildSupplierSnapshot } from "../src/schemas/mod.ts";
 import {
   cardFilesRecord,
   computeCardActionFromBookings,
@@ -11,6 +10,7 @@ import {
   type CardSiblingBooking,
 } from "../src/utils/cards.ts";
 import type { Booking, CardStatus } from "../src/schemas/mod.ts";
+import { supplierSnapshot } from "./helpers/payable.ts";
 
 const breakdown = (overrides: Partial<Booking["breakdown"]> = {}): Booking["breakdown"] => ({
   quoted: 0, committed: 0, staged: 0, held: 0, ended: 0, lost: 0, damaged: 0, cleaning: 0, maintenance: 0, transit_to_holder: 0, transit_to_owner: 0, lost_unrecovered: 0, damaged_settled: 0,
@@ -281,7 +281,7 @@ Deno.test("cardFilesRecord: a purchase card's files are its purchase's", () => {
   const card = {
     uid: "card1",
     sources: [{ collection: "purchases" as const, uid: "po1" }],
-    purchases: { number: 212, supplier: buildSupplierSnapshot({ uid: "sup1", name: "Baycom" }) },
+    purchases: { number: 212, supplier: supplierSnapshot({ uid: "sup1", name: "Baycom" }) },
   };
   assertEquals(cardFilesRecord(card), { collection: "purchases", uid: "po1" });
 });

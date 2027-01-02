@@ -174,6 +174,9 @@ export const LINE_KINDS: readonly ["rate", "stated"] = ["rate", "stated"];
 /** One {@link LINE_KINDS} member. */
 export type LineKind = typeof LINE_KINDS[number];
 
+/** What CFS does with an organization: the two booleans the organization document states. */
+export type OrganizationMark = "customer" | "supplier";
+
 /** One side's entries. Total over {@link SharedLineType}, so a new type is a compile error until both sides state it. */
 export interface SideContract {
   /** The operator-facing name of each shared line type on this side. */
@@ -209,6 +212,8 @@ export interface SideContract {
    * learns its ladder from its own contract (`booking_ladder`).
    */
   custody_ladder: BookingLadderType;
+  /** The mark a document of this side puts on the organization it names (`Organization.customer`, `Organization.supplier`). */
+  organization_mark: OrganizationMark;
   /** The operator-facing name of each settlement type on this side. */
   settlement_type_labels: Readonly<Record<SettlementTypeType, string>>;
   /** Which reasons each settlement type takes on this side, and their labels. Derived from {@link SETTLEMENT_REASON_CELLS}. */
@@ -349,6 +354,7 @@ export const SIDE_CONTRACTS: Readonly<Record<Side, SideContract>> = {
       credit: { rate: "exact_split", stated: "exact_split" },
     },
     custody_ladder: "outbound",
+    organization_mark: "customer",
     settlement_type_labels: {
       payment: "Payment",
       payment_reversal: "Payment reversed",
@@ -380,6 +386,7 @@ export const SIDE_CONTRACTS: Readonly<Record<Side, SideContract>> = {
       credit: { rate: "exact_split", stated: "exact_split" },
     },
     custody_ladder: "inbound",
+    organization_mark: "supplier",
     settlement_type_labels: {
       payment: "Payment",
       payment_reversal: "Payment reversed",

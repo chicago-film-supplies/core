@@ -122,7 +122,6 @@ const ACTIVITY_SUBJECT_COLLECTIONS = [
   "purchases",
   "recurrences",
   "settlements",
-  "suppliers",
   "tags",
   "taxes-classes",
   "taxes-codes",
@@ -201,7 +200,6 @@ export const ACTIVITY_READ_PERMISSION_BY_COLLECTION: Readonly<
   "purchases": "purchases.read",
   "recurrences": "recurrences.read",
   "settlements": "settlements.read",
-  "suppliers": "suppliers.read",
   "tags": "tags.read",
   "taxes-classes": "taxClasses.read",
   "taxes-codes": "taxCodes.read",
@@ -240,8 +238,8 @@ const FILE_READ_PERMISSIONS: readonly Permission[] = Object.values(FILE_ROOTS).m
  * The DISTINCT permissions a feed row can carry — the universe a client
  * intersects against.
  *
- * 🔴 **29, one under Firestore's `in` cap of 30.** The cap binds on the ADMIN
- * first, the only holder of them all. Once that one is taken, a new subject
+ * 🔴 **28, two under Firestore's `in` cap of 30.** The cap binds on the ADMIN
+ * first, the only holder of them all. Once those are taken, a new subject
  * collection or file root must share a permission already here, or the feed must
  * page. Derived rather than listed so it cannot disagree with the maps
  * above; the COUNT is asserted in `tests/activity.test.ts`.

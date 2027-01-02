@@ -114,17 +114,17 @@ Deno.test("no booking collection is a feed subject: a booking names no actor (ru
   assertEquals(FEED_COLLECTIONS.some((c: string) => c === "bookings"), false);
 });
 
-Deno.test("the feed stamps 29 DISTINCT permissions, one under Firestore's `in` cap of 30", () => {
+Deno.test("the feed stamps 28 DISTINCT permissions, two under Firestore's `in` cap of 30", () => {
   // 🔴 The number is asserted, not commented, because it is what has to stay
   // within the cap — and the cap binds on the ADMIN first, so the feed breaks for
-  // the most privileged user. There is one to spare: past it, a collection or file
+  // the most privileged user. There are two to spare: past them, a collection or file
   // root on a NEW permission must share one, or the feed must page.
   //
-  // 30 collections of their own give 29 (`templates` and `template-components`
+  // 29 collections of their own give 28 (`templates` and `template-components`
   // share `templates.read`). A file adds none: every root's permission is here already.
-  assertEquals(ALL_COLLECTIONS.length, 31, "feed collections");
-  assertEquals(new Set(Object.values(ACTIVITY_READ_PERMISSION_BY_COLLECTION)).size, 29);
-  assertEquals(ACTIVITY_FEED_PERMISSIONS.length, 29, "distinct feed permissions");
+  assertEquals(ALL_COLLECTIONS.length, 30, "feed collections");
+  assertEquals(new Set(Object.values(ACTIVITY_READ_PERMISSION_BY_COLLECTION)).size, 28);
+  assertEquals(ACTIVITY_FEED_PERMISSIONS.length, 28, "distinct feed permissions");
   assertEquals(
     ACTIVITY_FEED_PERMISSIONS.length <= 30,
     true,

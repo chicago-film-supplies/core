@@ -21,7 +21,24 @@
 import { assert, assertEquals } from "@std/assert";
 import { z } from "zod";
 import { OrgPathNode, OrgSnapshotCore } from "../src/schemas/common.ts";
-import { buildSupplierSnapshot, schemas, SIDE_OF_COLLECTION, SupplierSnapshot, UpdateInvoiceInput, UpdateOrderInput, UpdatePurchaseBillInput, UpdatePurchaseInput } from "../src/schemas/mod.ts";
+import {
+  buildSupplierSnapshot,
+  type OrgPathNodeType,
+  PurchaseBillSchema,
+  PurchaseCreditSchema,
+  PurchaseReceiptSchema,
+  PurchaseSchema,
+  schemas,
+  SIDE_OF_COLLECTION,
+  SupplierSnapshot,
+  UpdateInvoiceInput,
+  UpdateOrderInput,
+  UpdatePurchaseBillInput,
+  UpdatePurchaseInput,
+} from "../src/schemas/mod.ts";
+import { getTestDoc } from "../src/schemas/testing.ts";
+import { mockTimestamp } from "./helpers/timestamp.ts";
+import { PURCHASE_BILL_OVERRIDES, PURCHASE_OVERRIDES, supplierSnapshot } from "./helpers/payable.ts";
 
 const SNAPSHOT_HOLDERS = [
   "orders",
@@ -85,8 +102,8 @@ Deno.test("ruling 50: all eight sided documents name their counterparty by one k
   }
 });
 
-Deno.test("ruling 50: a supplier is a chain of one that ends at itself", () => {
-  const sup = buildSupplierSnapshot({ uid: "testsupp100000000000", name: "Vision" });
+Deno.test("ruling 50: a supplier's chain ends at the supplier it names", () => {
+  const sup = supplierSnapshot({ uid: "testsupp100000000000", name: "Vision" });
   assertEquals(sup, { uid: "testsupp100000000000", path: [{ uid: "testsupp100000000000", name: "Vision", level: "organization" }] });
   assert(SupplierSnapshot.safeParse(sup).success);
   assert(!SupplierSnapshot.safeParse({ ...sup, path: [] }).success);
@@ -101,4 +118,42 @@ Deno.test("ruling 50: an edit that re-addresses the document keeps its counterpa
     const r = input.safeParse(edit);
     assertEquals(r.success && r.data.counterparty, edit.counterparty, label);
   }
+});
+
+const COMPANY = { uid: "testsupp100000000000", name: "Vision", level: "organization" } as const;
+const PROJECT = { uid: "testproj100000000000", name: "Season 2", level: "project" } as const;
+const DEPARTMENT = { uid: "testdept100000000000", name: "Rentals", level: "department" } as const;
+const ADDRESSED: readonly (readonly [string, readonly OrgPathNodeType[]])[] = [
+  ["a company", [COMPANY]],
+  ["a project", [COMPANY, PROJECT]],
+  ["a department under a project", [COMPANY, PROJECT, DEPARTMENT]],
+  ["a department under a company", [COMPANY, DEPARTMENT]],
+];
+const PAYABLES = [
+  ["purchases", PurchaseSchema, PURCHASE_OVERRIDES],
+  ["purchase-receipts", PurchaseReceiptSchema, {}],
+  ["purchase-bills", PurchaseBillSchema, PURCHASE_BILL_OVERRIDES],
+  ["purchase-credits", PurchaseCreditSchema, { status: "issued", sources: [{ collection: "purchases", uid: "testpurch10000000000" }] }],
+] as const;
+
+Deno.test("a payable document names a company, a project or a department, and takes the node's own path", () => {
+  for (const [collection, schema, overrides] of PAYABLES) {
+    const doc = getTestDoc(schema, overrides, { now: mockTimestamp });
+    for (const [what, path] of ADDRESSED) {
+      const counterparty = buildSupplierSnapshot({ uid: path[path.length - 1].uid, path });
+      assertEquals(counterparty.path, [...path], what);
+      assertEquals(schema.safeParse({ ...doc, counterparty }).error?.issues, undefined, `${collection}: ${what}`);
+    }
+    const refused = (counterparty: unknown) => schema.safeParse({ ...doc, counterparty }).error?.issues.map((i) => i.path.join("."));
+    assertEquals(refused({ uid: DEPARTMENT.uid, path: [DEPARTMENT] }), ["counterparty.path.0.level"], `${collection}: a department at the top`);
+    // Who the company is, and nothing a customer's document carries.
+    assertEquals(refused({ uid: COMPANY.uid, path: [COMPANY], xero_id: null }), ["counterparty"], `${collection}: a Xero contact`);
+  }
+});
+
+Deno.test("a supplier snapshot takes only what a path entry stores, so a search hit builds one", () => {
+  const hit = { uid: COMPANY.uid, name: "Vision", supplier: true, path: [{ ...COMPANY, highlighted: true }] };
+  const built = buildSupplierSnapshot(hit);
+  assertEquals(built, { uid: COMPANY.uid, path: [COMPANY] });
+  assert(SupplierSnapshot.safeParse(built).success);
 });

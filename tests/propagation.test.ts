@@ -491,7 +491,7 @@ Deno.test("every enforced_by ref into core/ resolves", async () => {
 
 // ── Both sides (one-document-model rulings 44, 49) ───────────────────
 
-import { type Side, SIDE_OF_COLLECTION } from "../src/schemas/mod.ts";
+import { CREDIT_NOTE_STATUS_CONTRACTS, type Side, SIDE_COLLECTIONS, SIDE_CONTRACTS, SIDE_OF_COLLECTION, SIDES } from "../src/schemas/mod.ts";
 
 Deno.test("a rule's stated side agrees with the sided collections it names", () => {
   const wrong = rules
@@ -564,4 +564,78 @@ Deno.test("every projection of a whole custody document carries initiated_by, wh
 Deno.test("a file's feed rows follow its root, and only a move changes the root", () => {
   const listing = transactions.filter((t) => t.steps.includes("files:root-to-feed-permission")).map((t) => t.id);
   assertEquals(listing, ["move-file"]);
+});
+
+// ── Suppliers are organizations: renames and merges reach the payable side ──
+
+/** Every stored copy of a supplier, by the key that holds it (`tests/org-path-holders.test.ts` finds them). */
+const SUPPLIER_COPIES = [
+  "cards:purchases.supplier",
+  "out-of-service:supplier",
+  "products:cogs.provider",
+  "purchase-bills:counterparty",
+  "purchase-credits:counterparty",
+  "purchase-receipts:counterparty",
+  "purchases:counterparty",
+  "transactions:supplier",
+  "units:serial_history.supplier",
+];
+
+/** The supplier copies the steps of a transaction write, and which keys of each. */
+function supplierWrites(id: string): Map<string, string[]> {
+  const steps = transactions.find((t) => t.id === id)?.steps ?? [];
+  const out = new Map<string, string[]>();
+  for (const rule of rules.filter((r) => steps.includes(r.id) && r.source === "organizations")) {
+    for (const { target } of rule.fields) {
+      const key = `${rule.target}:${target.slice(0, -1).join(".")}`;
+      if (SUPPLIER_COPIES.includes(key)) out.set(key, [...(out.get(key) ?? []), target[target.length - 1]]);
+    }
+  }
+  return out;
+}
+
+Deno.test("a rename or a move reaches the open payable documents, and no other supplier copy", () => {
+  const open = ["cards:purchases.supplier", "purchase-bills:counterparty", "purchase-credits:counterparty", "purchase-receipts:counterparty", "purchases:counterparty"];
+  for (const id of ["update-organization", "reparent-organization"]) {
+    const written = supplierWrites(id);
+    assertEquals([...written.keys()].sort(), open, id);
+    for (const [where, keys] of written) assertEquals(keys, ["path"], `${id} ${where}: a rename moves no uid`);
+  }
+});
+
+Deno.test("a rename or a move reaches the same four roles on both sides, and states the same open credits", () => {
+  const byId = new Map(rules.map((r) => [r.id, r]));
+  const sided: Readonly<Record<string, Side>> = SIDE_OF_COLLECTION;
+  for (const id of ["update-organization", "reparent-organization"]) {
+    const named = (transactions.find((t) => t.id === id)?.steps ?? [])
+      .map((step) => byId.get(step))
+      .filter((r) => r?.id.startsWith("update-org:name-to-") && r.target in sided);
+    assertEquals(named.map((r) => String(r?.target)).sort(), Object.keys(SIDE_OF_COLLECTION).sort(), id);
+    for (const rule of named) assertEquals(rule?.fields, [{ source: ["path"], target: ["counterparty", "path"] }], rule?.id);
+  }
+  // What both credit rules call open, read off the one status contract.
+  const open = Object.entries(CREDIT_NOTE_STATUS_CONTRACTS).filter(([, c]) => c.accepts_allocation).map(([status]) => status);
+  assertEquals(open, ["issued"]);
+  for (const id of ["update-org:name-to-credit-notes", "update-org:name-to-purchase-credits"] as const) {
+    assertEquals(byId.get(id)?.trigger?.includes("(`issued`)"), true, id);
+  }
+});
+
+Deno.test("a merge repoints every supplier copy but a stock movement's, uid and path together", () => {
+  const written = supplierWrites("merge-organization");
+  assertEquals([...written.keys()].sort(), SUPPLIER_COPIES.filter((c) => c !== "transactions:supplier"));
+  for (const [where, keys] of written) assertEquals(keys, ["uid", "path"], where);
+});
+
+Deno.test("each side's initiator and billing document stamps the activity and the mark of its side", () => {
+  const stamp = transactions.find((t) => t.id === "organization-activity-stamp")?.steps ?? [];
+  const stamped = rules.filter((r) => stamp.includes(r.id)).map((r) => [r.source, r.fields.map((f) => f.target[0])] as const);
+  const expected = SIDES.flatMap((side) =>
+    (["initiator", "billing"] as const).map((role) => [SIDE_COLLECTIONS[side][role], SIDE_CONTRACTS[side].organization_mark] as const)
+  );
+  assertEquals(stamped.map(([source]) => source).sort(), expected.map(([source]) => source).sort());
+  for (const [source, mark] of expected) {
+    const fields = stamped.find(([s]) => s === source)?.[1] ?? [];
+    assertEquals([fields.includes("activity_at"), fields.filter((f) => f === "customer" || f === "supplier")], [true, [mark]], source);
+  }
 });

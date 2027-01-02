@@ -11,8 +11,7 @@ import type { TypesenseCollectionConfig } from "./types.ts";
  * 🔴 **`counterparty.name` MUST stay `facet: false`.** manager's
  * `getQueryByStringFields` builds `query_by` from string fields that are
  * `!f.facet` and covered by a declared display column, so a faceted name drops
- * out of `query_by` and every search returns zero rows with no error. The same
- * line in `typesense/suppliers.ts` carries the full argument.
+ * out of `query_by` and every search returns zero rows with no error.
  *
  * `items.name` is indexed so "which PO has product X" is one query.
  *
