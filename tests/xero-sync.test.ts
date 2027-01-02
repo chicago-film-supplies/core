@@ -19,6 +19,7 @@ import {
   billingXeroSyncStatus,
   collectXeroProjection,
   settlementsHeldByXero,
+  billingXeroPushIsDue,
   shouldPushBillingToXero,
   XERO_META_KEY,
   xeroProjection,
@@ -424,6 +425,29 @@ Deno.test("shouldPushBillingToXero payable: the same gate", () => {
   assertEquals(shouldPushBillingToXero("payable", bill(), bill({ reference: "INV-8" }), state), true);
   assertEquals(shouldPushBillingToXero("payable", bill(), bill({ version: 3 }), state), false);
   assertEquals(shouldPushBillingToXero("payable", bill({ xero_id: null }), bill(), state), false);
+});
+
+Deno.test("shouldPushBillingToXero payable: a linked bill is pushed only against a recorded hash", () => {
+  const push = (over: Record<string, unknown>, state: { pushed_hash: string } | null) =>
+    shouldPushBillingToXero("payable", bill(over), bill({ ...over, version: 3 }), state);
+  const linked = { origin: "linked" };
+  assertEquals(push(linked, null), false, "nothing says CFS's copy agrees with Xero's");
+  assertEquals(billingXeroSyncStatus("payable", bill(linked), null), "unknown", "and the status still says so");
+  assertEquals(push(linked, { pushed_hash: billHash(linked) }), false, "in sync");
+  assertEquals(push({ ...linked, reference: "INV-8" }, { pushed_hash: billHash(linked) }), true, "an edit after the two agreed");
+  assertEquals(push({}, null), true, "CFS wrote a pushed bill, so its copy is the one to send");
+  // A paid linked bill whose payment is removed is open again, and may have no hash.
+  const reopened = { ...linked, totals: { ...PAID_TOTALS, amount_paid_cents: 0, amount_due_cents: 12345 } };
+  assertEquals(shouldPushBillingToXero("payable", bill({ ...linked, status: "paid", totals: PAID_TOTALS }), bill(reopened), null), false);
+});
+
+Deno.test("billingXeroPushIsDue: the sweep asks it of a stored document, with no write to compare", () => {
+  const state = { pushed_hash: billHash() };
+  assertEquals(billingXeroPushIsDue("payable", bill({ reference: "INV-8" }), state), true);
+  assertEquals(billingXeroPushIsDue("payable", bill(), state), false);
+  assertEquals(billingXeroPushIsDue("payable", bill({ xero_id: null }), null), true, "its create never landed");
+  assertEquals(billingXeroPushIsDue("payable", bill({ origin: "linked" }), null), false);
+  assertEquals(billingXeroPushIsDue("receivable", invoice(), null), true, "no invoice is linked");
 });
 
 // ── the quote (ruling 125) ───────────────────────────────────────────

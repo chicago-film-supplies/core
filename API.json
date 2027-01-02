@@ -35595,7 +35595,7 @@
           "kind": "typeAlias",
           "name": "BillingXeroSyncStatus",
           "declaration": "type BillingXeroSyncStatus = \"in_sync\" | \"out_of_sync\" | \"unknown\" | \"not_applicable\";",
-          "doc": "- `in_sync` — the Xero-carried fields are what was last pushed.\n- `out_of_sync` — they have changed since and no push has landed; or the\n  document is live and has no `xero_id` at all, because its create never landed.\n- `unknown` — linked and live, but no push has recorded a hash. Not a claim either way.\n- `not_applicable` — no Xero twin to keep in step: a draft or a void; a\n  `paid` / `credited` document no push has recorded a hash for (its status's\n  `tracks_xero_edits` is `\"once_pushed\"`); a LINKED payable document once\n  settled (its edits reach Xero before CFS stores them, so none is waiting)."
+          "doc": "- `in_sync` — the Xero-carried fields are what was last pushed.\n- `out_of_sync` — they have changed since and no push has landed; or the\n  document is live and has no `xero_id` at all, because its create never landed.\n- `unknown` — it has an `xero_id` and is live, but no hash is recorded for it. Not a\n  claim either way. {@link billingXeroPushIsDue} decides what that means for a push.\n- `not_applicable` — no Xero twin to keep in step: a draft or a void; a\n  `paid` / `credited` document no push has recorded a hash for (its status's\n  `tracks_xero_edits` is `\"once_pushed\"`); a LINKED payable document once\n  settled (its edits reach Xero before CFS stores them, so none is waiting)."
         },
         {
           "kind": "variable",
@@ -35643,6 +35643,14 @@
         },
         {
           "kind": "function",
+          "name": "billingXeroPushIsDue",
+          "signature": "billingXeroPushIsDue(side: S, doc: indexedAccess, state: Pick<XeroSyncState, \"pushed_hash\"> | null): boolean",
+          "doc": "**Does Xero need this document sent to it?** The rule behind every edit push that\nno operator asked for: {@link shouldPushBillingToXero} on a write, and the API's\ndaily sweep over what a write missed.\n\nDue when it reads `out_of_sync`, or `unknown` on a document CFS wrote.\n\n🔴 **A LINKED document with no recorded hash is never due.** Xero's copy is the\noriginal there, and nothing has shown that CFS's agrees with it, so a push would\nreplace lines, dates and supplier unseen. Its hash is recorded by the link, when the\ntwo agree, or by the operator's next edit, which compares them first and refuses\nwhere they differ.",
+          "paramTags": [],
+          "returnsTag": null
+        },
+        {
+          "kind": "function",
           "name": "billingXeroSyncStatus",
           "signature": "billingXeroSyncStatus(side: S, doc: indexedAccess, state: Pick<XeroSyncState, \"pushed_hash\"> | null): BillingXeroSyncStatus",
           "doc": "See {@link BillingXeroSyncStatus}: one function, both sides, on the status\ncontract's `tracks_xero_edits` column. `state` is the watermark, or `null`\nwhen absent.\n\n⚠️ **A settled pushed document still compares.** Out of sync is a true\nstatement about Xero whether or not CFS can do anything about it; settlement\nonly loses the push (`pushRefusal`).",
@@ -35669,7 +35677,7 @@
           "kind": "function",
           "name": "shouldPushBillingToXero",
           "signature": "shouldPushBillingToXero(side: S, old: Partial<indexedAccess> | null | undefined, next: Partial<indexedAccess> | null | undefined, state: Pick<XeroSyncState, \"pushed_hash\"> | null): boolean",
-          "doc": "**Should this write enqueue a Xero edit push?** The one enqueue gate, both\nsides (ruling 122; api-cloudrun#1332).\n\n- `old.xero_id` must be set. The create path patches `xero_id` onto the\n  document before it writes the watermark, so that write would read `unknown`\n  and enqueue an edit push for a document whose create has only just landed.\n- The new state must read `out_of_sync` or `unknown` against the watermark.\n\nNothing here compares `old` to `next`. A write that changes no Xero-carried\nfield still enqueues while an earlier edit's push has not landed: the earlier\ntask may already have been superseded by this write.",
+          "doc": "**Should this write enqueue a Xero edit push?** The one enqueue gate, both\nsides (ruling 122; api-cloudrun#1332).\n\n- `old.xero_id` must be set. The create path patches `xero_id` onto the\n  document before it writes the watermark, so that write would read `unknown`\n  and enqueue an edit push for a document whose create has only just landed.\n- The new state must be due a push: {@link billingXeroPushIsDue}.\n\nNothing here compares `old` to `next`. A write that changes no Xero-carried\nfield still enqueues while an earlier edit's push has not landed: the earlier\ntask may already have been superseded by this write.",
           "paramTags": [],
           "returnsTag": null
         },

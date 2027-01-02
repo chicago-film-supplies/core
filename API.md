@@ -70467,7 +70467,8 @@ interface BillingXeroDocuments {
 - `in_sync` — the Xero-carried fields are what was last pushed.
 - `out_of_sync` — they have changed since and no push has landed; or the
   document is live and has no `xero_id` at all, because its create never landed.
-- `unknown` — linked and live, but no push has recorded a hash. Not a claim either way.
+- `unknown` — it has an `xero_id` and is live, but no hash is recorded for it. Not a
+  claim either way. {@link billingXeroPushIsDue} decides what that means for a push.
 - `not_applicable` — no Xero twin to keep in step: a draft or a void; a
   `paid` / `credited` document no push has recorded a hash for (its status's
   `tracks_xero_edits` is `"once_pushed"`); a LINKED payable document once
@@ -70560,6 +70561,20 @@ interface XeroQuoteDerivedInputs {
 
 The hash a successful push records as a billing document's `pushed_hash`.
 
+### `billingXeroPushIsDue(side: S, doc: indexedAccess, state: Pick<XeroSyncState, "pushed_hash"> | null): boolean`
+
+**Does Xero need this document sent to it?** The rule behind every edit push that
+no operator asked for: {@link shouldPushBillingToXero} on a write, and the API's
+daily sweep over what a write missed.
+
+Due when it reads `out_of_sync`, or `unknown` on a document CFS wrote.
+
+🔴 **A LINKED document with no recorded hash is never due.** Xero's copy is the
+original there, and nothing has shown that CFS's agrees with it, so a push would
+replace lines, dates and supplier unseen. Its hash is recorded by the link, when the
+two agree, or by the operator's next edit, which compares them first and refuses
+where they differ.
+
 ### `billingXeroSyncStatus(side: S, doc: indexedAccess, state: Pick<XeroSyncState, "pushed_hash"> | null): BillingXeroSyncStatus`
 
 See {@link BillingXeroSyncStatus}: one function, both sides, on the status
@@ -70600,7 +70615,7 @@ sides (ruling 122; api-cloudrun#1332).
 - `old.xero_id` must be set. The create path patches `xero_id` onto the
   document before it writes the watermark, so that write would read `unknown`
   and enqueue an edit push for a document whose create has only just landed.
-- The new state must read `out_of_sync` or `unknown` against the watermark.
+- The new state must be due a push: {@link billingXeroPushIsDue}.
 
 Nothing here compares `old` to `next`. A write that changes no Xero-carried
 field still enqueues while an earlier edit's push has not landed: the earlier

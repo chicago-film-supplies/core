@@ -763,6 +763,7 @@ export const TEMPLATE_HELPER_DENYLIST: Record<string, string[]> = {
   // F16). A template renders the document alone and holds no sidecar.
   "xero-sync": [
     "billingXeroProjectionHash",
+    "billingXeroPushIsDue",
     "billingXeroSyncStatus",
     "collectXeroProjection",
     "settlementsHeldByXero",
